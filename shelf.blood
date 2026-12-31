@@ -1,11 +1,11 @@
 namespace greenhouse
 
 /// Reads every project in a folder, the one you touched last comes first. Folders git cant read are left out.
-pub fn read_all(folder: str, now: i64) -> Vec<greenhouse.repo.Repo> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+pub fn read_all(folder: str, now: i64) -> Vec<greenhouse.repo.Repo> needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError } {
+    let paths = greenhouse.repo.find_repos(folder)?
+    let read = std.tasks.par_map(paths) { path => (try greenhouse.repo.Repo.read(path, now)).ok() }
     let repos: Vec<greenhouse.repo.Repo> = []
-    for path in greenhouse.repo.find_repos(folder)? {
-        if (try greenhouse.repo.Repo.read(path, now)) is .Ok(r) { repos.push(r) }
-    }
+    for r in read { if r is .Some(found) { repos.push(found.clone()) } }
     newest_first(mut repos)
     repos
 }

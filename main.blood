@@ -1,29 +1,69 @@
 namespace greenhouse
 
-pub fn main() needs { std.sys.Host } fails { std.sys.IoError, image.Error } {
-    let args = std.os.args()
-    let now = std.time.wall_ns() / 1000000000
-    if args.len() == 2 && args[0] == "--species" { return greenhouse.art.species_sheet().save(args[1], 2)? }
-    if args.len() > 0 && args[0] == "--list" {
-        for r in read_all(std.path.resolve(if args.len() > 1 { args[1] } else { "." })?, now)? {
-            let last = match r.last {
-                .Some(c) => "${ago(now - c.when)}: ${c.subject}"
-                .None => "no commits yet"
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        let done: Option<()> = try run(args)
+        match done {
+            .Some(_) => 0
+            .None => {
+                std.sys.Stdio.eprintln("Couldn't do that. Check the folder exists and that you can write to the place you're saving to.")
+                1
             }
-            std.sys.Stdio.write_out("${r.name}  ${r.language.label()}  ${r.commits} commits, ${r.changed} changed, ${r.unpushed ?? 0} unpushed  ${last}\n")?
         }
-        return
     }
-    if args.len() == 4 && args[0] == "--picture" {
-        let folder = std.path.resolve(args[2])?
-        let title = folder.split("/")[folder.split("/").len() - 1].clone()
-        let plants: Vec<greenhouse.plant.Plant> = []
-        for r in read_all(folder, now)? { plants.push(greenhouse.plant.Plant.of(r, now)) }
-        let l = greenhouse.art.Layout.fit(2320, 1600, plants.len().to_i64(), 2)
-        let light = greenhouse.art.Light.at(std.num.parse_f64(args[3]) ?? 12.0)
-        let font = greenhouse.art.Font.new()
-        let c = greenhouse.art.draw_room(l, light, title, font)
-        greenhouse.art.draw_plants(mut c, l, plants, light, font, 0.4, .None)
-        c.save(args[1], 2)?
+}
+
+priv fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
+    let first = args.get_cloned(0) ?? "--help"
+    match first {
+        "--list" => list(args.get_cloned(1) ?? ".")?
+        "--picture" if args.len() > 1 => picture(args[1], args.get_cloned(2) ?? ".", args.get_cloned(3))?
+        "--species" if args.len() > 1 => greenhouse.art.species_sheet().save(args[1], 2)?
+        _ => std.sys.Stdio.write_out(HELP)?
     }
+}
+
+priv const HELP: str = """
+greenhouse --list [folder]                   write the projects out as text
+greenhouse --picture out.png [folder] [hour] save a picture, hour is 0 to 24
+greenhouse --species out.png                 save a sheet of every plant
+
+"""
+
+priv fn list(folder: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError } {
+    let now = std.time.wall_ns() / 1000000000
+    for r in read_all(std.path.resolve(folder)?, now)? {
+        let last = match r.last {
+            .Some(c) => "${ago(now - c.when)}: ${c.subject}"
+            .None => "no commits yet"
+        }
+        std.sys.Stdio.write_out("${r.name}  ${r.language.label()}  ${r.commits} commits, ${r.changed} changed, ${r.unpushed ?? 0} unpushed  ${last}\n")?
+    }
+}
+
+priv fn picture(out: str, folder: str, hour: Option<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
+    let path = std.path.resolve(folder)?
+    let repos = read_all(path, std.time.wall_ns() / 1000000000)?
+    let plants = repos.map { r => greenhouse.plant.Plant.of(r, std.time.wall_ns() / 1000000000) }
+    let l = greenhouse.art.Layout.fit(2320, 1600, plants.len().to_i64(), 2)
+    let light = greenhouse.art.Light.at(match hour {
+        .Some(h) => std.num.parse_f64(h) ?? hour_now()?
+        .None => hour_now()?
+    })
+    let font = greenhouse.art.Font.new()
+    let c = greenhouse.art.draw_room(l, light, folder_name(path), font)
+    greenhouse.art.draw_plants(mut c, l, plants, light, font, 0.4, .None)
+    c.save(out, 2)?
+}
+
+pub fn folder_name(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1].clone()
+}
+
+/// The time of day here, so 18.5 is half past 6 in the evening.
+pub fn hour_now() -> f64 needs { std.sys.Clock } fails { std.sys.IoError } {
+    let t = std.time.local(std.sys.Clock.wall())?.time
+    t.hour.to_f64() + t.minute.to_f64() / 60.0
 }
