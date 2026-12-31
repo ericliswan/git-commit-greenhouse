@@ -23,3 +23,24 @@ test "the project you touched last comes first" {
     newest_first(mut repos)
     assert(repos[0].name == "p900" && repos[1].name == "p200" && repos[2].name == "p50")
 }
+
+test "a project git trips over keeps what it had, one thats gone is gone" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("greenhouse")?
+        defer { tmp.close() catch { std.sys.IoError { .. } => {} } }
+        let root = std.path.resolve(tmp.path())?
+        let broken = std.path.join(root, "pond")
+        // looks like a project but theres nothing in it
+        std.sys.Fs.make_dir_all(std.path.join(broken, ".git"))?
+        let was = greenhouse.repo.Repo {
+            name: "pond", path: broken.clone(), language: .Python, commits: 7, recent: 1, last: .None, changed: 0, unpushed: .None
+        }
+        let gone = was.clone()
+        gone.path = std.path.join(root, "reef")
+        for fresh in [true, false] {
+            let next = look_again(root, [was.clone(), gone.clone()], 1000, fresh)?
+            assert next.len() == 1
+            assert next[0] == was
+        }
+    }
+}
