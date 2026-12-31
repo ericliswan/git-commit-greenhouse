@@ -1,0 +1,488 @@
+namespace greenhouse.art
+
+const LEAF: Ramp = Ramp { dark: 0x1f4a3d, shade: 0x2f6b47, mid: 0x4d9150, light: 0x7dba57, shine: 0xc0dc72 }
+const DEEP: Ramp = Ramp { dark: 0x17383a, shade: 0x22554a, mid: 0x33774f, light: 0x55a052, shine: 0x97c95f }
+const SEA: Ramp = Ramp { dark: 0x1d4248, shade: 0x2b6460, mid: 0x439080, light: 0x74b99a, shine: 0xb4dfb4 }
+const LIME: Ramp = Ramp { dark: 0x35562f, shade: 0x527a34, mid: 0x7ba53f, light: 0xaacb55, shine: 0xe0e88a }
+const BARK: Ramp = Ramp { dark: 0x3f2a35, shade: 0x5e3d3b, mid: 0x865843, light: 0xad7b53, shine: 0xd3a672 }
+const SKY: Ramp = Ramp { dark: 0x35407e, shade: 0x4a63ad, mid: 0x6b8fd6, light: 0x9bbdf0, shine: 0xdcebff }
+const GRAPE: Ramp = Ramp { dark: 0x4b2f73, shade: 0x6d479b, mid: 0x9566c4, light: 0xbd90e2, shine: 0xe8c8fa }
+const BLOSSOM: Ramp = Ramp { dark: 0x94486f, shade: 0xc4688a, mid: 0xe98fa6, light: 0xf9b8c0, shine: 0xffe4e1 }
+
+const FLOWER: [str; 5] = [".1.1.", "11211", ".222.", "11211", ".1.1."]
+const LITTLE: [str; 3] = [".1.", "121", ".1."]
+const TULIP: [str; 6] = ["1.3.2", "13332", "13432", "13432", "12332", ".122."]
+const TULIP_BUD: [str; 5] = [".2.", "232", "232", "122", ".1."]
+const ROSE: [str; 6] = [".2332.", "234432", "231332", "223122", ".1221.", "..11.."]
+const DAISY: [str; 7] = ["..1.1..", ".11111.", "1123211", ".12321.", "1122211", ".11111.", "..1.1.."]
+const BUD: [str; 3] = [".2.", "232", ".1."]
+
+/// How tall this plant stands, not counting the pot.
+fn Sprig.tall(s: Sprig) -> f64 { 8.0 + 44.0 * s.grow }
+
+/// Picks a whole number between two others by how grown the plant is.
+fn Sprig.many(s: Sprig, lo: f64, hi: f64) -> u64 { std.f64.round(lo + (hi - lo) * s.grow).to_i64().to_u64() }
+
+/// Puts the middle of a stamp on x, y.
+fn stamp_at(mut c: Canvas, p: Point, rows: [str], inks: [u32]) {
+    let w = rows[0].len().to_i64()
+    c.stamp(std.f64.round(p.x).to_i64() - w / 2, std.f64.round(p.y).to_i64() - rows.len().to_i64() / 2, rows, inks)
+}
+
+fn Sprig.flower(mut s: Sprig, p: Point, open: bool, petal: u32, heart: u32) {
+    if open { stamp_at(mut s.back, p, FLOWER, [petal, heart]) } else { stamp_at(mut s.back, p, BUD, [LEAF.shade, LEAF.light, petal]) }
+}
+
+/// Thin stalks with a flower on top, for plants that dont really have flowers of their own.
+fn Sprig.stalks(mut s: Sprig, height: f64, petal: u32, heart: u32) {
+    let n = std.num.min(s.open, 5)
+    for i in 0..n {
+        let lean = fan(i, n) * 0.45
+        let len = height * s.roll(0.8, 1.05)
+        let line = s.path(SOIL_X.to_f64() + lean * 8.0, SOIL_Y.to_f64(), lean, len, 0.1)
+        s.stem(line, LEAF.light)
+        s.flower(line[line.len() - 1], true, petal, heart)
+    }
+}
+
+/// Every species starts out as the same 2 little leaves.
+fn Sprig.seedling(mut s: Sprig) {
+    let line = s.path(SOIL_X.to_f64(), SOIL_Y.to_f64(), 0.0, 5.0 + 16.0 * s.grow, 0.2)
+    s.stem(line, LIME.mid)
+    let top = line[line.len() - 1]
+    leaf(mut s.back, top.x, top.y + 1.0, s.sag(-1.05, 0.6), 7.0 + 6.0 * s.grow, 4.5, LIME)
+    leaf(mut s.back, top.x, top.y + 1.0, s.sag(1.05, 0.6), 7.0 + 6.0 * s.grow, 4.5, LIME)
+    if s.open > 2 { stamp_at(mut s.back, Point { x: top.x, y: top.y - 3.0, lean: 0.0 }, BUD, [LIME.shade, LIME.light, BLOSSOM.light]) }
+    s.spot(top.x - 4.0, top.y + 3.0)
+    s.spot(top.x + 4.0, top.y + 3.0)
+}
+
+// python: snake plant, stripy with yellow edges
+fn Sprig.snake_plant(mut s: Sprig) {
+    let n = s.many(2.0, 9.0)
+    for i in 0..n {
+        let out = fan(i, n)
+        let len = s.tall() * (1.0 - out.abs() * 0.35) * s.roll(0.8, 1.0)
+        let line = s.path(SOIL_X.to_f64() + out * (3.0 + 5.0 * s.grow), SOIL_Y.to_f64(), out * 0.28, len, out * 0.25)
+        let seed = s.seed + i
+        let wide = 2.0 + 1.1 * s.grow
+        s.sweep(line, { t => if t > 0.7 { wide * (1.0 - t) / 0.3 } else { wide * (0.7 + t * 0.43) } }) { t, v =>
+            let band = (t * len / 2.0).to_i64()
+            if v.abs() > 0.72 {
+                if v < 0.0 { 0xf0e68c } else { 0xc9bd5a }
+            } else if speckle(band, 3, seed) % 5 < 2 {
+                DEEP.shade
+            } else if v < 0.0 {
+                SEA.light
+            } else {
+                SEA.mid
+            }
+        }
+        let mid = line[line.len() * 2 / 3]
+        s.spot(mid.x, mid.y)
+    }
+    s.stalks(s.tall() * 0.6, 0xfff3c4, 0xf2b84b)
+}
+
+// blood: caladium, big red hearts with a green edge
+fn Sprig.caladium(mut s: Sprig) {
+    let red = Ramp { dark: 0x6e1f3a, shade: 0x9c2741, mid: 0xc93a4c, light: 0xe8606a, shine: 0xffa09a }
+    let n = s.many(3.0, 11.0)
+    for i in 0..n {
+        let out = fan(i, n)
+        let len = s.tall() * (0.98 - out.abs() * 0.5) * s.roll(0.72, 1.0)
+        let line = s.path(SOIL_X.to_f64() + out * 4.0, SOIL_Y.to_f64(), out * 0.6, len, out * 0.6)
+        s.stem(line, 0x8d4a52)
+        let tip = line[line.len() - 1]
+        let size = 9.0 + 6.0 * s.grow - out.abs() * 2.0
+        heart(mut s.back, tip.x, tip.y, s.sag(out * 1.3 + (if out < 0.0 { -0.7 } else { 0.7 }), 0.7), size, red, DEEP.mid, 0xffc4bd, false)
+        s.spot(tip.x + out * 4.0, tip.y + 4.0)
+    }
+    s.stalks(s.tall() * 1.02, 0xffe9e4, 0xf2b84b)
+}
+
+// rust: cactus, with arms once its old enough
+fn Sprig.cactus(mut s: Sprig) {
+    let wide = 4.5 + 3.5 * s.grow
+    let tall = s.tall() * 0.9
+    let line = s.path(SOIL_X.to_f64(), SOIL_Y.to_f64(), 0.0, tall, 0.08)
+    if s.grow > 0.4 {
+        for side in [-1.0f64, 1.0] {
+            if side > 0.0 && s.grow < 0.6 { continue }
+            let from = line[(line.len().to_f64() * s.roll(0.34, 0.55)).to_i64().to_u64()]
+            let elbow = s.path(from.x + side * wide * 0.6, from.y, side * 1.5, 7.0 + 2.0 * s.grow, 0.0)
+            let bend = elbow[elbow.len() - 1]
+            let up = s.path(bend.x, bend.y + 1.0, side * 0.1, tall * 0.34, 0.0)
+            s.cactus_part(elbow, wide * 0.55)
+            s.cactus_part(up, wide * 0.6)
+            let tip = up[up.len() - 1]
+            let n: u64 = if side < 0.0 { 3 } else { 4 }
+            if s.open > n { s.flower(Point { x: tip.x, y: tip.y - 1.0, lean: 0.0 }, true, BLOSSOM.mid, 0xffe08a) }
+            s.spot(tip.x, tip.y + 5.0)
+        }
+    }
+    s.cactus_part(line, wide)
+    let top = line[line.len() - 1]
+    let spots: Vec<(f64, f64)> = [(0.0, -1.0), (-4.5, 1.5), (4.5, 1.5)]
+    for i in 0..spots.len() {
+        let (x, y) = spots[i]
+        if s.open > i { s.flower(Point { x: top.x + x, y: top.y + y, lean: 0.0 }, true, if i == 0 { BLOSSOM.light } else { BLOSSOM.mid }, 0xffe08a) }
+    }
+    s.spot(top.x - 3.0, top.y + 9.0)
+    s.spot(top.x + 4.0, top.y + 15.0)
+}
+
+fn Sprig.cactus_part(mut s: Sprig, line: Vec<Point>, wide: f64) {
+    let n = line.len().to_f64()
+    s.sweep(line, { t =>
+        let left = (1.0 - t) * n
+        if left < wide { std.f64.sqrt(std.f64.max(wide * wide - (wide - left) * (wide - left), 0.0)) } else { wide }
+    }) { t, v =>
+        let rib = (v * 2.4 + 12.0)
+        let groove = rib - std.f64.floor(rib) < 0.28
+        let spine = !groove && (t * n).to_i64() % 4 == (std.f64.floor(rib).to_i64() % 2) * 2 && rib - std.f64.floor(rib) < 0.7 && rib - std.f64.floor(rib) > 0.45
+        if spine { 0xf3f0c4 } else if groove { SEA.at(round_level(v) - 1) } else { SEA.at(round_level(v)) }
+    }
+}
+
+// javascript: sunflower
+fn Sprig.sunflower(mut s: Sprig) {
+    let heads = s.many(1.0, 3.4)
+    for k in 0..heads {
+        let i = heads - 1 - k
+        let side: f64 = if i == 0 { 0.0 } else if i == 1 { 1.0 } else { -1.0 }
+        let len = s.tall() * (if i == 0 { 0.92 } else if i == 1 { 0.66 } else { 0.5 })
+        let line = s.path(SOIL_X.to_f64() + side * 2.0, SOIL_Y.to_f64(), side * 0.42, len, side * 0.1 + 0.05)
+        s.trunk(line, 2.4, 1.6, LEAF)
+        for j in 1..=s.many(1.0, 3.0) {
+            let at = line[line.len() * j / 5]
+            let turn = if j % 2 == 0 { 1.0 } else { -1.0 }
+            leaf(mut s.back, at.x, at.y, s.sag(turn * 1.2, 0.7), 9.0 + 4.0 * s.grow - j.to_f64(), 6.0, LEAF)
+            s.spot(at.x + turn * 6.0, at.y + 2.0)
+        }
+        let top = line[line.len() - 1]
+        let r = (if i == 0 { 6.0 } else { 4.6 }) + 1.6 * s.grow
+        if s.open > i { sun_head(mut s.back, top, r) } else { stamp_at(mut s.back, top, [".343.", "34543", "23432", ".222."], [LEAF.dark, LEAF.shade, LEAF.mid, LEAF.light, 0xf2c14b]) }
+    }
+}
+
+fn sun_head(mut c: Canvas, at: Point, r: f64) {
+    let reach = r.to_i64() + 1
+    for j in -reach..=reach {
+        for i in -reach..=reach {
+            let (x, y) = (i.to_f64(), j.to_f64())
+            let far = std.f64.hypot(x, y)
+            let petal = std.f64.cos(std.f64.atan2(y, x) * 9.0)
+            if far > r * (0.86 + 0.16 * petal) { continue }
+            let seedy = far < r * 0.46
+            let ink: u32 = if seedy {
+                if (i + j) % 2 == 0 { 0x7a4530 } else { 0x54302d }
+            } else if petal < -0.55 {
+                0xd98a2b
+            } else if x + y * 1.3 < 0.0 {
+                0xffe066
+            } else {
+                0xf7bd3a
+            }
+            c.dot(std.f64.round(at.x).to_i64() + i, std.f64.round(at.y).to_i64() + j, ink)
+        }
+    }
+}
+
+// typescript: hydrangea, round blue heads on a leafy bush
+fn Sprig.hydrangea(mut s: Sprig) {
+    let tall = s.tall() * 0.8
+    let (x, y) = (SOIL_X.to_f64(), SOIL_Y.to_f64())
+    let wide = 8.0 + 12.0 * s.grow
+    let sink = s.droop * tall * 0.2
+    s.clump(x, y - tall * 0.36 + sink, wide, tall * 0.4, DEEP)
+    for i in 0..s.many(4.0, 10.0) {
+        let out = fan(i, s.many(4.0, 10.0))
+        leaf(mut s.back, x + out * wide * 0.6, y - tall * 0.2 + sink, s.sag(out * 1.7, 0.5), 9.0, 6.0, LEAF)
+    }
+    let heads = s.many(2.0, 7.0)
+    for i in 0..heads {
+        let out = fan(i, heads)
+        let up = tall * (0.92 - out.abs() * 0.5) * s.roll(0.86, 1.05) - sink * 1.5
+        let r = 4.6 + 1.8 * s.grow
+        s.clump(x + out * wide * 0.85, y - up, if s.open > i { r } else { r * 0.6 }, if s.open > i { r * 0.86 } else { r * 0.5 }, if s.open > i { if i % 3 == 1 { GRAPE } else { SKY } } else { LIME })
+    }
+}
+
+// go: fern
+fn Sprig.fern(mut s: Sprig) {
+    s.stalks(s.tall() * 0.95, 0x9be7f0, 0xfff3c4)
+    let n = s.many(4.0, 13.0)
+    for i in 0..n {
+        let out = fan(i, n)
+        let len = s.tall() * (1.0 - out.abs() * 0.18) * s.roll(0.82, 1.0)
+        let line = s.path(SOIL_X.to_f64() + out * 3.0, SOIL_Y.to_f64(), out * 0.5, len * (1.0 - out.abs() * 0.12), out * 1.7)
+        let ramp = if i % 3 == 0 { DEEP } else { LEAF }
+        for j in 3..line.len() {
+            if j % 2 == 0 { continue }
+            let p = line[j]
+            let t = j.to_f64() / line.len().to_f64()
+            let reach = (2.0 + 3.6 * s.grow) * std.f64.sin(3.0 * std.f64.pow(1.0 - t, 0.75) + 0.12)
+            for side in [-1.0f64, 1.0] {
+                let turn = p.lean + side * 1.15
+                let k = 1.0
+                while k <= reach {
+                    let level: i64 = if side * p.lean > 0.0 { 1 } else if k > reach * 0.55 { 3 } else { 2 }
+                    dot_at(mut s.back, p.x + std.f64.sin(turn) * k, p.y - std.f64.cos(turn) * k, ramp.at(level))
+                    k += 0.7
+                }
+            }
+        }
+        s.stem(line, ramp.shine)
+        let mid = line[line.len() * 3 / 5]
+        s.spot(mid.x, mid.y + 3.0)
+    }
+}
+
+// java: a little coffee tree
+fn Sprig.coffee(mut s: Sprig) {
+    let tall = s.tall()
+    let line = s.path(SOIL_X.to_f64(), SOIL_Y.to_f64(), s.roll(-0.1, 0.1), tall * 0.72, s.roll(-0.2, 0.2))
+    s.trunk(line, 2.4 + 2.0 * s.grow, 1.6, BARK)
+    let n = s.many(3.0, 8.0)
+    let blooms: Vec<Point> = []
+    for i in 0..n {
+        let at = line[line.len() * (i + 2) / (n + 2)]
+        let side = if i % 2 == 0 { 1.0 } else { -1.0 }
+        let reach = (5.0 + 8.0 * s.grow) * (1.0 - i.to_f64() / n.to_f64() * 0.75)
+        let y = at.y - 3.0 + s.droop * 5.0
+        s.stem(s.path(at.x, at.y, side * 1.1, reach, 0.0), BARK.mid)
+        s.clump(at.x + side * reach * 0.8, y, 4.5 + 3.4 * s.grow, 3.6 + 2.2 * s.grow, if i % 3 == 0 { DEEP } else { LEAF })
+        blooms.push(Point { x: at.x + side * reach, y: y - 1.0, lean: 0.0 })
+    }
+    let top = line[line.len() - 1]
+    s.clump(top.x, top.y - 2.0, 5.0 + 4.0 * s.grow, 4.5 + 3.0 * s.grow, LEAF)
+    for i in 0..std.num.min(s.open, blooms.len()) { stamp_at(mut s.back, blooms[blooms.len() - 1 - i], LITTLE, [0xfffaf0, 0xf2c96b]) }
+}
+
+// c#: lavender
+fn Sprig.lavender(mut s: Sprig) {
+    let n = s.many(4.0, 17.0)
+    for i in 0..n {
+        let out = fan(i, n)
+        leaf(mut s.back, SOIL_X.to_f64() + out * 6.0, SOIL_Y.to_f64(), s.sag(out * 0.9, 0.5), 8.0 + 8.0 * s.grow, 2.4, SEA)
+    }
+    for i in 0..n {
+        let out = fan(i, n)
+        let len = s.tall() * (1.0 - out.abs() * 0.25) * s.roll(0.72, 1.0)
+        let line = s.path(SOIL_X.to_f64() + out * 5.0, SOIL_Y.to_f64(), out * 0.55, len, out * 0.2)
+        s.stem(line, SEA.mid)
+        let open = i < s.open * 3
+        let from = line.len() * 11 / 20
+        for j in from..line.len() {
+            let p = line[j]
+            let row = (line.len() - j) % 3
+            let ink = if !open { if row == 0 { SEA.light } else { GRAPE.shade } } else if row == 0 { GRAPE.shine } else if row == 1 { GRAPE.light } else { GRAPE.mid }
+            dot_at(mut s.back, p.x, p.y, ink)
+            if row != 2 && j + 2 < line.len() {
+                dot_at(mut s.back, p.x - 1.0, p.y, if open { GRAPE.light } else { GRAPE.dark })
+                dot_at(mut s.back, p.x + 1.0, p.y, if open { GRAPE.shade } else { GRAPE.dark })
+            }
+        }
+        let mid = line[line.len() / 2]
+        s.spot(mid.x, mid.y)
+    }
+}
+
+// swift: tulips
+fn Sprig.tulips(mut s: Sprig) {
+    let n = s.many(1.0, 7.0)
+    for i in 0..n {
+        let out = fan(i, n)
+        leaf(mut s.back, SOIL_X.to_f64() + out * 6.0, SOIL_Y.to_f64() + 1.0, s.sag(out * 0.55 + s.roll(-0.2, 0.2), 0.5), s.tall() * s.roll(0.4, 0.62), 5.0, SEA)
+    }
+    for i in 0..n {
+        let out = fan(i, n)
+        let len = s.tall() * (0.94 - out.abs() * 0.3) * s.roll(0.82, 1.0)
+        let line = s.path(SOIL_X.to_f64() + out * 5.0, SOIL_Y.to_f64(), out * 0.5, len, -out * 0.2)
+        s.stem(line, LEAF.light)
+        let top = line[line.len() - 1]
+        if s.open > n - 1 - i {
+            let pale = (s.seed + i) % 3 == 0
+            stamp_at(mut s.back, top, TULIP, if pale { [0xc8503f, 0xe87a45, 0xfba65a, 0xffd892] } else { [0xa8343c, 0xd4502f, 0xf57b3a, 0xffb566] })
+        } else {
+            stamp_at(mut s.back, top, TULIP_BUD, [LEAF.shade, LEAF.mid, 0xe8a05a])
+        }
+        s.spot(top.x + 1.0, top.y + 8.0)
+    }
+}
+
+// c and c++: bonsai, old and very pruned
+fn Sprig.bonsai(mut s: Sprig) {
+    let tall = s.tall() * 0.78
+    let side = if s.seed % 2 == 0 { 1.0 } else { -1.0 }
+    let low = s.path(SOIL_X.to_f64() - side * 2.0, SOIL_Y.to_f64(), side * 0.75, tall * 0.5, -side * 0.5)
+    let knee = low[low.len() - 1]
+    let high = s.path(knee.x, knee.y, -side * 0.7, tall * 0.6, side * 0.9)
+    let crown = high[high.len() - 1]
+    let limb = s.path(knee.x, knee.y, side * 1.2, 7.0 + 7.0 * s.grow, 0.1)
+    let end = limb[limb.len() - 1]
+    s.trunk(limb, 3.0, 1.6, BARK)
+    s.trunk(high, 3.4 + 1.6 * s.grow, 2.0, BARK)
+    s.trunk(low, 5.0 + 3.4 * s.grow, 3.4 + 1.6 * s.grow, BARK)
+    let sink = s.droop * 5.0
+    let (rx, ry) = (6.0 + 6.5 * s.grow, 3.4 + 2.2 * s.grow)
+    s.clump(end.x + side * 2.0, end.y - 2.0 + sink, rx * 0.8, ry * 0.85, DEEP)
+    if s.grow > 0.5 {
+        let mid = high[high.len() / 2]
+        s.clump(mid.x - side * rx * 0.8, mid.y + sink, rx * 0.72, ry * 0.8, DEEP)
+    }
+    s.clump(crown.x, crown.y - 1.0 + sink, rx, ry, LEAF)
+    if s.grow > 0.35 { s.clump(crown.x + side * 2.0, crown.y - ry * 1.3 + sink, rx * 0.62, ry * 0.8, LEAF) }
+    for i in 0..s.open * 2 {
+        let at = if i % 3 == 0 { end } else { crown }
+        let p = Point { x: at.x + s.roll(-0.8, 0.8) * rx, y: at.y + sink - 1.0 + s.roll(-0.9, 0.5) * ry, lean: 0.0 }
+        stamp_at(mut s.back, p, LITTLE, [BLOSSOM.light, BLOSSOM.shade])
+    }
+}
+
+// godot: monstera, the one with holes
+fn Sprig.monstera(mut s: Sprig) {
+    let n = s.many(2.0, 8.0)
+    for i in 0..n {
+        let out = fan(i, n)
+        let len = s.tall() * (0.92 - out.abs() * 0.45) * s.roll(0.74, 1.0)
+        let line = s.path(SOIL_X.to_f64() + out * 3.0, SOIL_Y.to_f64(), out * 0.6, len, out * 0.4)
+        s.stem(line, DEEP.light)
+        let tip = line[line.len() - 1]
+        let size = 11.0 + 8.0 * s.grow - out.abs() * 3.0
+        let ramp = if i % 2 == 0 { DEEP } else { LEAF }
+        heart(mut s.back, tip.x, tip.y, s.sag(out * 1.2 + (if out < 0.0 { -0.75 } else { 0.75 }), 0.7), size, ramp, ramp.shade, ramp.shine, s.grow > 0.25)
+        s.spot(tip.x + out * 5.0, tip.y + 6.0)
+    }
+    s.stalks(s.tall() * 0.9, 0xfff8e7, 0xf2c14b)
+}
+
+// ruby: rose bush
+fn Sprig.roses(mut s: Sprig) {
+    let (x, y) = (SOIL_X.to_f64(), SOIL_Y.to_f64())
+    let tall = s.tall() * 0.86
+    let wide = 7.0 + 11.0 * s.grow
+    let sink = s.droop * tall * 0.2
+    s.trunk(s.path(x, y, 0.0, tall * 0.4, 0.0), 2.6, 2.0, BARK)
+    s.clump(x - wide * 0.45, y - tall * 0.34 + sink, wide * 0.6, tall * 0.26, DEEP)
+    s.clump(x + wide * 0.45, y - tall * 0.38 + sink, wide * 0.6, tall * 0.27, DEEP)
+    s.clump(x, y - tall * 0.62 + sink, wide * 0.72, tall * 0.32, DEEP)
+    let n = s.many(3.0, 8.0)
+    for i in 0..n {
+        let out = fan(i, n)
+        let p = Point { x: x + out * wide * 0.9, y: y - tall * (0.86 - out.abs() * 0.52) * s.roll(0.8, 1.05) + sink, lean: 0.0 }
+        if s.open > i { stamp_at(mut s.back, p, ROSE, [0x7c1f3f, 0xb52a4a, 0xe04a5c, 0xff8f8a]) } else { stamp_at(mut s.back, p, BUD, [LEAF.shade, LEAF.light, 0xd9485c]) }
+    }
+}
+
+// php: allium, purple globes on long stems
+fn Sprig.allium(mut s: Sprig) {
+    let n = s.many(1.0, 6.0)
+    for i in 0..s.many(3.0, 9.0) {
+        let out = fan(i, s.many(3.0, 9.0))
+        s.stem(s.path(SOIL_X.to_f64() + out * 4.0, SOIL_Y.to_f64(), out * 0.8, s.tall() * 0.5, out * 1.4), if i % 2 == 0 { LEAF.mid } else { LEAF.light })
+    }
+    for i in 0..n {
+        let out = fan(i, n)
+        let line = s.path(SOIL_X.to_f64() + out * 4.0, SOIL_Y.to_f64(), out * 0.48, s.tall() * (0.88 - out.abs() * 0.34) * s.roll(0.84, 1.0), 0.0)
+        s.stem(line, LEAF.light)
+        let top = line[line.len() - 1]
+        let r: f64 = if s.open > n - 1 - i { 4.6 + 2.0 * s.grow } else { 2.4 }
+        s.clump(top.x - s.sway(top.x, top.y), top.y, r, r, if s.open > n - 1 - i { GRAPE } else { LIME })
+    }
+}
+
+// html and css: daisies
+fn Sprig.daisies(mut s: Sprig) {
+    let (x, y) = (SOIL_X.to_f64(), SOIL_Y.to_f64())
+    s.clump(x, y - 4.0 - 4.0 * s.grow, 8.0 + 9.0 * s.grow, 5.0 + 6.0 * s.grow, LEAF)
+    let n = s.many(3.0, 10.0)
+    for i in 0..n {
+        let out = fan(i, n)
+        let line = s.path(x + out * 6.0, y - 4.0, out * 0.7, s.tall() * (0.82 - out.abs() * 0.3) * s.roll(0.6, 1.0), 0.0)
+        s.stem(line, LEAF.light)
+        let top = line[line.len() - 1]
+        if s.open > n - 1 - i || s.open > 5 { stamp_at(mut s.back, top, DAISY, [0xfffdf2, 0xe59a2e, 0xffd24d]) } else { stamp_at(mut s.back, top, BUD, [LEAF.shade, LEAF.light, 0xfffdf2]) }
+    }
+}
+
+// shell: aloe
+fn Sprig.aloe(mut s: Sprig) {
+    if s.open > 0 {
+        let line = s.path(SOIL_X.to_f64() + 2.0, SOIL_Y.to_f64(), 0.1, s.tall() * 1.02, 0.1)
+        s.stem(line, SEA.light)
+        for j in line.len() * 6 / 10..line.len() {
+            let p = line[j]
+            if j % 2 == 0 {
+                let side = if j % 4 == 0 { -1.0 } else { 1.0 }
+                dot_at(mut s.back, p.x + side, p.y, 0xf5803e)
+                dot_at(mut s.back, p.x + side * 2.0, p.y + 1.0, 0xffb566)
+            } else {
+                dot_at(mut s.back, p.x, p.y, 0xe25b3c)
+            }
+        }
+    }
+    let n = s.many(4.0, 12.0)
+    for i in 0..n {
+        let out = fan(i, n)
+        let line = s.path(SOIL_X.to_f64() + out * 3.0, SOIL_Y.to_f64(), out * 1.05, s.tall() * (0.76 - out.abs() * 0.1) * s.roll(0.85, 1.0), -out * 0.5)
+        let wide = 1.8 + 1.7 * s.grow
+        let seed = s.seed + i
+        s.sweep(line, { t => wide * std.f64.pow(1.0 - t, 0.6) }) { t, v =>
+            let step = (t * 40.0).to_i64()
+            if v.abs() > 0.7 && step % 3 == 0 { SEA.shine } else if speckle(step / 2, (v * 2.0).to_i64() + 4, seed) % 7 == 0 { 0xe3f4d4 } else { SEA.at(round_level(v)) }
+        }
+        let mid = line[line.len() / 2]
+        s.spot(mid.x, mid.y)
+    }
+}
+
+// anything else: pothos, which climbs out of the pot and hangs down the front
+fn Sprig.pothos(mut s: Sprig) {
+    let (x, y) = (SOIL_X.to_f64(), SOIL_Y.to_f64())
+    let n = s.many(3.0, 9.0)
+    for i in 0..n {
+        let out = fan(i, n)
+        let line = s.path(x + out * 3.0, y, out * 0.8, s.tall() * 0.62 * s.roll(0.7, 1.0) * (1.0 - out.abs() * 0.3), out * 0.8)
+        s.stem(line, LIME.shade)
+        for j in 1..=s.many(1.0, 3.0) {
+            let at = line[line.len() * j / s.many(1.0, 3.0) - 1]
+            heart(mut s.back, at.x, at.y, s.sag(out + (if j % 2 == 0 { -1.3 } else { 1.3 }), 0.6), 7.0 + 2.5 * s.grow, if (i + j) % 3 == 0 { LIME } else { LEAF }, LEAF.shade, LIME.shine, false)
+            s.spot(at.x, at.y + 3.0)
+        }
+    }
+    let vines = s.many(1.0, 3.4)
+    for i in 0..vines {
+        let side = if i % 2 == 0 { -1.0 } else { 1.0 }
+        let at = Point { x: x + side * (7.0 + 5.0 * s.grow - (i / 2).to_f64() * 7.0), y: y - 1.0, lean: 0.0 }
+        let len = (6.0 + 13.0 * s.grow) * (if i == 1 { 0.55 } else if i == 2 { 0.75 } else { 1.0 })
+        for j in 0..len.to_i64() {
+            let hang = at.x + side * std.f64.min(j.to_f64() * 0.35, 3.0) + std.f64.sin(j.to_f64() * 0.5 + s.breeze * 0.5) * 0.8
+            dot_at(mut s.front, hang, at.y + j.to_f64(), LIME.shade)
+            if j % 5 == 2 { heart(mut s.front, hang, at.y + j.to_f64(), DOWN + side * (if j % 2 == 0 { 0.8 } else { -0.8 }), 4.5 + 1.5 * s.grow, if j % 3 == 0 { LIME } else { LEAF }, LEAF.shade, LIME.shine, false) }
+        }
+    }
+    s.stalks(s.tall() * 0.75, 0xffffff, 0xf2c14b)
+}
+
+fn Sprig.draw(mut s: Sprig, language: greenhouse.repo.Language) {
+    match language {
+        .Python => s.snake_plant()
+        .Blood => s.caladium()
+        .Rust => s.cactus()
+        .JavaScript => s.sunflower()
+        .TypeScript => s.hydrangea()
+        .Go => s.fern()
+        .Java => s.coffee()
+        .CSharp => s.lavender()
+        .Swift => s.tulips()
+        .CFamily => s.bonsai()
+        .Godot => s.monstera()
+        .Ruby => s.roses()
+        .Php => s.allium()
+        .Web => s.daisies()
+        .Shell => s.aloe()
+        .Other => s.pothos()
+    }
+}
