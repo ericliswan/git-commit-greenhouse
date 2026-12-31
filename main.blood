@@ -1,7 +1,7 @@
 namespace greenhouse
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost } {
         let args = std.os.args()
         let done: Option<()> = try run(args)
         match done {
@@ -14,17 +14,24 @@ pub fn main() -> u8 {
     }
 }
 
-priv fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError, image.Error } {
-    let first = args.get_cloned(0) ?? "--help"
+priv fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, ui.WindowHost } fails { std.sys.IoError, image.Error } {
+    let first = args.get_cloned(0) ?? "."
     match first {
         "--list" => list(args.get_cloned(1) ?? ".")?
         "--picture" if args.len() > 1 => picture(args[1], args.get_cloned(2) ?? ".", args.get_cloned(3))?
         "--species" if args.len() > 1 => greenhouse.art.species_sheet().save(args[1], 2)?
+        f if !f.starts_with("-") => {
+            let folder = std.path.resolve(f)?
+            // a wrong folder should say so now, not open an empty greenhouse
+            let _ = std.sys.Fs.list(folder)?
+            if !greenhouse.window.open(folder) { std.sys.Stdio.eprintln("Couldn't open a window.") }
+        }
         _ => std.sys.Stdio.write_out(HELP)?
     }
 }
 
 priv const HELP: str = """
+greenhouse [folder]                          open the greenhouse for a folder of projects
 greenhouse --list [folder]                   write the projects out as text
 greenhouse --picture out.png [folder] [hour] save a picture, hour is 0 to 24
 greenhouse --species out.png                 save a sheet of every plant
