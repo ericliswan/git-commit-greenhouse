@@ -1,0 +1,117 @@
+namespace greenhouse.repo
+
+/// What a project is mostly written in. This picks the kind of plant.
+@derive(Copy, Eq, Hash, Show) pub enum Language {
+    Blood
+    CFamily
+    CSharp
+    Go
+    Godot
+    Java
+    JavaScript
+    Php
+    Python
+    Ruby
+    Rust
+    Shell
+    Swift
+    TypeScript
+    Web
+    Other
+}
+
+pub fn Language.label(language: Language) -> str {
+    match language {
+        .Blood => "Blood"
+        .CFamily => "C and C++"
+        .CSharp => "C#"
+        .Go => "Go"
+        .Godot => "Godot"
+        .Java => "Java and Kotlin"
+        .JavaScript => "JavaScript"
+        .Php => "PHP"
+        .Python => "Python"
+        .Ruby => "Ruby"
+        .Rust => "Rust"
+        .Shell => "Shell"
+        .Swift => "Swift"
+        .TypeScript => "TypeScript"
+        .Web => "HTML and CSS"
+        .Other => "Mixed"
+    }
+}
+
+/// The language a file name points to, or `.None` for pictures, settings, notes and so on.
+pub fn Language.of_file(path: str) -> Option<Language> {
+    let name = last_part(path, "/")
+    let ending = std.text.ascii_lower_str(last_part(name, "."))
+    if ending.len() == name.len() { return .None }
+    match ending {
+        "blood" => .Some(.Blood)
+        "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "ino" | "uproject" => .Some(.CFamily)
+        "cs" => .Some(.CSharp)
+        "go" => .Some(.Go)
+        "gd" | "godot" | "tscn" => .Some(.Godot)
+        "java" | "kt" | "kts" => .Some(.Java)
+        "js" | "jsx" | "mjs" | "cjs" => .Some(.JavaScript)
+        "php" => .Some(.Php)
+        "py" | "ipynb" => .Some(.Python)
+        "rb" => .Some(.Ruby)
+        "rs" => .Some(.Rust)
+        "sh" | "bash" | "zsh" | "fish" => .Some(.Shell)
+        "swift" => .Some(.Swift)
+        "ts" | "tsx" | "mts" | "vue" | "svelte" => .Some(.TypeScript)
+        "html" | "css" | "scss" => .Some(.Web)
+        _ => .None
+    }
+}
+
+// folders of other peoples code or build output that sometimes get committed
+priv const NOT_YOURS: [str; 6] = ["node_modules/", "vendor/", "third_party/", "dist/", "build/", "addons/"]
+
+// so one huge generated file cant decide the whole project
+priv const MOST_BYTES: u64 = 60000
+
+/// Reads the answer of `git ls-tree -r -l -z` and picks the language with the most bytes.
+pub fn main_language(files: str) -> Language {
+    let sizes: Map<Language, u64> = Map.new()
+    for line in files.split("\0") {
+        let .Ok(tab) = (try line.find("\t")) else { continue }
+        let path = line[tab + 1..line.len()]
+        if is_not_yours(path) { continue }
+        let .Some(language) = Language.of_file(path) else { continue }
+        let digits = last_part(line[0..tab].clone(), " ")
+        let size: Option<u64> = try std.num.parse_u64(digits)
+        // submodules have no size
+        let .Some(bytes) = size else { continue }
+        let kept = std.num.min(bytes, MOST_BYTES)
+        // a page of markup comes with most web projects, so it counts for half
+        let worth = if language == .Web { kept / 2 } else { kept }
+        sizes.insert(language, sizes.lookup(language).unwrap_or(0) + worth)
+    }
+    let best = Language.Other
+    let most: u64 = 0
+    for language in sizes.keys_view() {
+        let size = sizes.lookup(language).unwrap_or(0)
+        if size > most {
+            best = language
+            most = size
+        }
+    }
+    best
+}
+
+priv fn is_not_yours(path: str) -> bool {
+    for folder in NOT_YOURS {
+        if path.starts_with(folder) || path.contains("/$folder") { return true }
+    }
+    false
+}
+
+/// Everything after the last `mark`, or all of it when there isnt one.
+priv fn last_part(text: str, mark: str) -> str {
+    match (try std.text.rfind(text, mark)) {
+        .Ok(at) => text[at + mark.len()..text.len()].clone()
+        .Err(_) => text.clone()
+    }
+}
