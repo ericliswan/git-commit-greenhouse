@@ -1,0 +1,42 @@
+namespace greenhouse.art
+
+/// What the light is like at one time of day.
+@derive(Copy) pub struct Light {
+    pub hour: f64
+    pub sky: u32
+    pub glow: u32
+    /// Tints everything inside, `amount` out of 100.
+    pub shade: u32
+    pub amount: i64
+    /// 0 in the day up to 100 at night.
+    pub dark: i64
+}
+
+const HOURS: [Light; 8] = [
+    Light { hour: 0.0, sky: 0x1b2250, glow: 0x3d4a82, shade: 0x1d2a66, amount: 34, dark: 100 }
+    Light { hour: 5.0, sky: 0x1b2250, glow: 0x46508c, shade: 0x1d2a66, amount: 34, dark: 100 }
+    Light { hour: 6.5, sky: 0x6a78b8, glow: 0xf7b9a0, shade: 0xc77f94, amount: 14, dark: 20 }
+    Light { hour: 8.5, sky: 0x7cc4e8, glow: 0xd8f0ea, shade: 0xfff3cf, amount: 0, dark: 0 }
+    Light { hour: 16.5, sky: 0x7cc4e8, glow: 0xe4f0dc, shade: 0xffd79a, amount: 0, dark: 0 }
+    Light { hour: 18.8, sky: 0x5a4a94, glow: 0xf79a72, shade: 0xe0705a, amount: 16, dark: 30 }
+    Light { hour: 20.5, sky: 0x1b2250, glow: 0x4a4c8a, shade: 0x1d2a66, amount: 32, dark: 100 }
+    Light { hour: 24.0, sky: 0x1b2250, glow: 0x3d4a82, shade: 0x1d2a66, amount: 34, dark: 100 }
+]
+
+pub fn Light.at(hour: f64) -> Light {
+    let i: u64 = 1
+    while i < 7 && HOURS[i].hour < hour { i += 1 }
+    let (a, b) = (HOURS[i - 1], HOURS[i])
+    let t = std.num.clamp(((hour - a.hour) * 100.0 / (b.hour - a.hour)).to_i64(), 0, 100)
+    Light {
+        hour
+        sky: blend(a.sky, b.sky, t)
+        glow: blend(a.glow, b.glow, t)
+        shade: blend(a.shade, b.shade, t)
+        amount: a.amount + (b.amount - a.amount) * t / 100
+        dark: a.dark + (b.dark - a.dark) * t / 100
+    }
+}
+
+/// A colour from outside, dimmed when its late.
+fn Light.outside(l: Light, ink: u32) -> u32 { blend(blend(ink, l.glow, l.amount * 2), 0x1a2350, l.dark * 52 / 100) }
