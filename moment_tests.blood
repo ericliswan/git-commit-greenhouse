@@ -1,0 +1,48 @@
+namespace greenhouse.window
+
+pub fn project(path: str) -> greenhouse.repo.Repo {
+    greenhouse.repo.Repo {
+        name: path.clone()
+        path: path.clone()
+        language: .Swift
+        commits: 10
+        recent: 2
+        last: .Some(greenhouse.repo.Commit { id: "abc", when: 1000, subject: "add a thing" })
+        changed: 0
+        unpushed: .Some(0)
+    }
+}
+
+test "a commit waters the plant and clears the weeds" {
+    let before = project("a")
+    before.changed = 3
+    let after = project("a")
+    after.commits = 11
+    after.unpushed = .Some(1)
+    let got = moments_between(before, after, 500)
+    assert(got.len() == 2)
+    assert(got[0].kind == .Watered)
+    assert(got[1].kind == .Weeded)
+    assert(got[0].start == 500)
+}
+
+test "a push picks the fruit" {
+    let before = project("a")
+    before.unpushed = .Some(3)
+    let got = moments_between(before, project("a"), 0)
+    assert(got.len() == 1)
+    assert(got[0].kind == .Picked(3))
+}
+
+test "undoing a commit isnt a push" {
+    let before = project("a")
+    before.unpushed = .Some(3)
+    let after = project("a")
+    after.commits = 9
+    after.unpushed = .Some(2)
+    assert(moments_between(before, after, 0).is_empty())
+}
+
+test "nothing happens when nothing changed" {
+    assert(moments_between(project("a"), project("a"), 0).is_empty())
+}

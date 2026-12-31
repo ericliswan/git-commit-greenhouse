@@ -1,0 +1,36 @@
+namespace greenhouse.art
+
+/// Every species at every age on one picture, plus how it looks thirsty, asleep, weedy and full of fruit.
+pub fn species_sheet() -> Canvas {
+    let kinds: Vec<greenhouse.repo.Language> = [.Blood, .CFamily, .CSharp, .Go, .Godot, .Java, .JavaScript, .Php, .Python, .Ruby, .Rust, .Shell, .Swift, .TypeScript, .Web, .Other]
+    let (w, h) = (66i64, 88i64)
+    let sheet = Canvas.new(w * 8, h * kinds.len().to_i64())
+    sheet.box(0, 0, sheet.w, sheet.h, 0xb9d3c8)
+    for row in 0..kinds.len() {
+        for col in 0u64..8 {
+            let commits: u64 = match col {
+                0 => 3
+                1 => 12
+                2 => 40
+                _ => 160
+            }
+            let days: i64 = match col {
+                4 => 30
+                5 => 90
+                _ => 1
+            }
+            let p = greenhouse.plant.Plant.of(greenhouse.repo.Repo {
+                name: "${kinds[row].label()} ${col % 6}"
+                path: ""
+                language: kinds[row]
+                commits
+                recent: if col == 4 || col == 5 { 0 } else { 2 + col * 2 }
+                last: .Some(greenhouse.repo.Commit { id: "", when: -days * 86400, subject: "" })
+                changed: if col == 6 { 4 } else { 0 }
+                unpushed: .Some(if col == 7 { 6 } else { 0 })
+            }, 0)
+            sheet.paste(draw_plant(p, 0.6), col.to_i64() * w + w / 2 - SOIL_X, (row.to_i64() + 1) * h - PLANT_H - 2)
+        }
+    }
+    sheet
+}

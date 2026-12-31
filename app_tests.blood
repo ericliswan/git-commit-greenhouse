@@ -1,0 +1,125 @@
+namespace greenhouse.window
+
+priv fn with_projects(count: u64) -> App {
+    let a = App.new("/x")
+    let repos: Vec<greenhouse.repo.Repo> = []
+    for i in 0..count { repos.push(project("p$i")) }
+    a.take(repos)
+    a
+}
+
+test "plants keep their places when a new read comes back in another order" {
+    let a = with_projects(3)
+    a.take([project("new"), project("p2"), project("p0")])
+    assert(a.repos.len() == 3)
+    assert(a.repos[0].path == "p0")
+    assert(a.repos[1].path == "p2")
+    assert(a.repos[2].path == "new")
+}
+
+test "the first read doesnt play any moments" {
+    assert(!with_projects(3).busy())
+}
+
+test "berries land in the basket when the moment is over" {
+    let a = App.new("/x")
+    let before = project("a")
+    before.unpushed = .Some(2)
+    a.take([before])
+    a.take([project("a")])
+    assert(a.busy())
+    a.tick(100)
+    assert(a.basket == 0)
+    a.tick(10000)
+    assert(a.basket == 2)
+    assert(!a.busy())
+}
+
+test "clicking a plant opens its card and clicking it again closes it" {
+    let a = with_projects(3)
+    let l = a.layout()
+    let hit = Msg.Click { x: l.pot_x(1), y: l.shelf_y(0) - 8 }
+    update(mut a, hit)
+    assert(a.picked == .Some("p1"))
+    update(mut a, hit)
+    assert(a.picked.is_none())
+}
+
+test "the button on the card asks to open the folder" {
+    let a = with_projects(3)
+    let l = a.layout()
+    update(mut a, .Click { x: l.pot_x(0), y: l.shelf_y(0) - 8 })
+    let k = Card.beside(l, 0).button()
+    update(mut a, .Click { x: k.x + 2, y: k.y + 2 })
+    assert(a.to_open == .Some("p0"))
+    assert(a.picked == .Some("p0"))
+}
+
+test "a click on the card itself doesnt reach the plant behind it" {
+    let a = with_projects(6)
+    let l = a.layout()
+    update(mut a, .Click { x: l.pot_x(0), y: l.shelf_y(0) - 8 })
+    let card = Card.beside(l, 0)
+    update(mut a, .Click { x: card.box.x + card.box.w - 3, y: card.box.y + 40 })
+    assert(a.picked == .Some("p0"))
+}
+
+test "a project that goes away takes its card with it" {
+    let a = with_projects(2)
+    a.picked = .Some("p1")
+    a.take([project("p0")])
+    assert(a.picked.is_none())
+}
+
+test "arrow keys go along the shelf and onto the next page" {
+    let a = with_projects(200)
+    let each = a.layout().per_page()
+    assert(a.layout().pages > 1)
+    update(mut a, .Step { by: 1 })
+    assert(a.picked == .Some("p0"))
+    for _i in 0..each { update(mut a, .Step { by: 1 }) }
+    assert(a.page == 1)
+    assert(a.picked_place() == .Some(0))
+    update(mut a, .Step { by: -1 })
+    assert(a.page == 0)
+}
+
+test "turning the page stops at both ends" {
+    let a = with_projects(200)
+    update(mut a, .Page { by: -1 })
+    assert(a.page == 0)
+    for _i in 0u64..99 { update(mut a, .Page { by: 1 }) }
+    assert(a.page == a.layout().pages - 1)
+}
+
+test "the card always fits in the window" {
+    let a = with_projects(40)
+    let l = a.layout()
+    for place in 0..l.per_page() {
+        let b = Card.beside(l, place).box
+        assert(b.x >= 0 && b.y >= 0 && b.x + b.w <= l.w && b.y + b.h <= l.h)
+    }
+}
+
+test "whatever was picked stays on screen when the window shrinks" {
+    let a = with_projects(60)
+    a.picked = .Some("p59")
+    a.page = 59 / a.layout().per_page()
+    a.resize(640, 480, 1)
+    assert(a.picked_place().is_some())
+    a.resize(3000, 2000, 1)
+    assert(a.picked_place().is_some())
+}
+
+test "the picture says whats in it" {
+    let a = App.new("/x")
+    assert(a.describe() == "Reading projects")
+    a.take([])
+    assert(a.describe().contains("no git projects"))
+    a.take([project("pond"), project("reef")])
+    assert(a.describe() == "A greenhouse with 2 projects")
+    a.picked = .Some("pond")
+    a.now = 1000 + 7200
+    assert(a.describe().starts_with("pond, Swift"))
+    assert(a.describe().ends_with("last commit 2 hours ago: add a thing"))
+}

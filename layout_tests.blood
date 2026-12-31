@@ -1,0 +1,44 @@
+namespace greenhouse.art
+
+test "every plant gets a place, or a page" {
+    for count in 0i64..90 {
+        for size in [(980i64, 680i64), (1160, 800), (1600, 1000), (500, 400)] {
+            let l = Layout.fit(size.0 * 2, size.1 * 2, count, 2)
+            assert(l.per_page() * l.pages >= count)
+            assert(l.w * l.zoom >= size.0 * 2 && l.h * l.zoom >= size.1 * 2)
+        }
+    }
+}
+
+test "fewer plants are drawn bigger" {
+    assert(Layout.fit(2320, 1600, 4, 2).zoom > Layout.fit(2320, 1600, 30, 2).zoom)
+}
+
+test "clicking a pot finds its own place" {
+    let l = Layout.fit(2320, 1600, 17, 2)
+    for i in 0..l.per_page() {
+        assert(l.place_at(l.pot_x(i), l.shelf_y(i / l.cols) - 5) == .Some(i))
+    }
+    assert(l.place_at(l.w / 2, 2) == .None)
+    assert(l.place_at(l.w / 2, l.h - 3) == .None)
+}
+
+test "the floating shelf has a place or a page for everything" {
+    for count in 0i64..40 {
+        let l = Layout.shelf(count, 2)
+        assert(l.rows == 1)
+        assert(l.per_page() * l.pages >= count)
+        for i in 0..l.per_page() { assert(l.place_at(l.pot_x(i), l.shelf_y(0) - 5) == .Some(i)) }
+    }
+}
+
+test "nothing hangs in front of a bracket" {
+    for count in 1i64..9 {
+        let l = Layout.shelf(count, 2)
+        let (x, _) = l.basket()
+        for i in 0..=l.cols {
+            let bracket = 8 + (l.w - 16) * i / l.cols
+            assert(x + 12 < bracket - 2 || x - 12 > bracket + 9)
+        }
+    }
+}

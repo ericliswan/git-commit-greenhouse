@@ -1,0 +1,30 @@
+namespace greenhouse.art
+
+/// A name tag pinned to the front of the shelf.
+pub fn draw_tag(mut c: Canvas, x: i64, y: i64, text: str, light: Light, font: Font, picked: bool) {
+    let w = font.width(text) + 7
+    let left = x - w / 2
+    c.box(left, y - 1, w, 12, INK)
+    let dim = if picked { 0 } else { light.amount / 2 }
+    c.box(left + 1, y, w - 2, 10, blend(if picked { 0xffe27a } else { 0xfbf0d6 }, light.shade, dim))
+    c.box(left + 1, y + 9, w - 2, 1, blend(if picked { 0xe5b04a } else { 0xdcc7a4 }, light.shade, dim))
+    font.draw(mut c, left + 4, y + 2, text, 0x4a2c44)
+}
+
+/// One page of plants standing in the room.
+pub fn draw_plants(mut c: Canvas, l: Layout, plants: [greenhouse.plant.Plant], light: Light, font: Font, breeze: f64, picked: Option<i64>) {
+    for i in 0..plants.len() {
+        let place = i.to_i64()
+        let x = l.pot_x(place)
+        let y = l.shelf_y(place / l.cols)
+        let art = draw_plant(plants[i], breeze + place.to_f64() * 0.7)
+        art.wash(light.shade, light.amount * 2 / 3)
+        c.paste(art, x - SOIL_X, y - PLANT_H)
+    }
+    // tags go last, otherwise the flowers on the next shelf cover them
+    for i in 0..plants.len() {
+        let place = i.to_i64()
+        let room = (l.w - SIDE * 2) / l.cols - 9
+        draw_tag(mut c, l.pot_x(place), l.shelf_y(place / l.cols) + 2, font.fit(plants[i].name, room), light, font, picked == .Some(place))
+    }
+}

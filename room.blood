@@ -1,0 +1,417 @@
+namespace greenhouse.art
+
+const GLASS: Ramp = Ramp { dark: 0x5f7d78, shade: 0x92a99f, mid: 0xb9c9bc, light: 0xe9efe2, shine: 0xffffff }
+const WOOD: Ramp = Ramp { dark: 0x6e3f35, shade: 0x8a5038, mid: 0xa8663f, light: 0xd89a63, shine: 0xf0bd83 }
+const ROPE: u32 = 0xe0c08a
+
+// which dots go first when 2 colours are mixed by dithering
+const DITHER: [i64; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
+
+/// Everything that stays still: the sky, the garden outside, the frame, the shelves and the floor.
+pub fn draw_room(l: Layout, light: Light, name: str, font: Font) -> Canvas {
+    let c = Canvas.new(l.w, l.h)
+    draw_sky(mut c, l, light)
+    draw_garden(mut c, l, light)
+
+    let inside = Canvas.new(l.w, l.h)
+    draw_frame(mut inside, l)
+    draw_floor(mut inside, l)
+    for row in 0..l.rows { draw_shelf(mut inside, l, l.shelf_y(row)) }
+    draw_props(mut inside, l)
+    draw_beam(mut inside, l)
+    inside.wash(light.shade, light.amount)
+
+    draw_shine(mut c, l, light)
+    c.paste(inside, 0, 0)
+    draw_lights(mut c, l, light)
+    draw_sign(mut c, l, light, name, font)
+    c
+}
+
+/// Just a shelf with nothing behind it, for floating on the desktop.
+pub fn draw_ledge(l: Layout, light: Light) -> Canvas {
+    let c = Canvas.new(l.w, l.h)
+    let y = l.shelf_y(0)
+    let under = y + BOARD
+    let (bx, by) = l.basket()
+    let hung = Canvas.new(l.w, l.h)
+    for x in [bx - 6, bx + 6] { hung.box(x, under, 1, by - 11 - under, ROPE) }
+    draw_basket(mut hung, bx, by - 8)
+    let can = l.clear_of_brackets(l.w / 7)
+    hung.box(can, under, 1, 9, ROPE)
+    draw_can(mut hung, can, under + 9)
+    hung.outline(INK)
+    c.paste(hung, 0, 0)
+    draw_shelf(mut c, l, y)
+    for x in [0i64, l.w - 1] { c.box(x, y - 1, 1, BOARD + 1, INK) }
+    c.wash(light.shade, light.amount)
+    c
+}
+
+fn draw_sky(mut c: Canvas, l: Layout, light: Light) {
+    let bands: i64 = 12
+    let low = l.h - FLOOR
+    for y in 0..l.h {
+        let t = std.num.min(y * bands * 16 / low, bands * 16)
+        for x in 0..l.w {
+            let step = t / 16 + (if t % 16 > DITHER[((y % 4) * 4 + x % 4).to_u64()] { 1 } else { 0 })
+            c.dot(x, y, blend(light.sky, light.glow, step * 100 / bands))
+        }
+    }
+    if light.dark > 40 {
+        for i in 0i64..l.w * l.h / 900 {
+            let x = (speckle(i, 1, 7) % l.w.to_u64()).to_i64()
+            let y = (speckle(i, 2, 7) % (low * 2 / 3).to_u64()).to_i64()
+            let ink = blend(c.at(x, y) ?? 0, 0xfff6d8, light.dark - 30)
+            c.dot(x, y, ink)
+            if i % 9 == 0 {
+                for d in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] { c.tint(x + d.0, y + d.1, 0xfff6d8, 35) }
+            }
+        }
+    }
+    // the sun is up from 6 to 7:30, the moon gets the rest
+    let day = light.hour > 6.0 && light.hour < 19.5
+    let along = if day { (light.hour - 6.0) / 13.5 } else { (if light.hour < 12.0 { light.hour + 4.5 } else { light.hour - 19.5 }) / 10.5 }
+    let x = (l.w.to_f64() * (0.06 + along * 0.88)).to_i64()
+    let y = (low.to_f64() * (0.62 - 0.46 * std.f64.sin(along * DOWN))).to_i64()
+    for r in [22i64, 16] {
+        for j in -r..=r {
+            for i in -r..=r {
+                if i * i + j * j < r * r && (i + j) % 2 == 0 { c.tint(x + i, y + j, if day { 0xfff2b8 } else { 0xb9c4f0 }, 22) }
+            }
+        }
+    }
+    if day {
+        c.oval(x, y, 10, 10, 0xffe9a0)
+        c.oval(x - 1, y - 1, 8, 8, 0xfff8dc)
+    } else {
+        c.oval(x, y, 9, 9, 0xe8e6f4)
+        c.oval(x - 3, y - 2, 2, 2, 0xc6c8e4)
+        c.oval(x + 4, y + 1, 1, 2, 0xc6c8e4)
+        c.oval(x, y + 5, 2, 1, 0xc6c8e4)
+    }
+    for i in 0i64..l.w / 90 + 1 {
+        let cx = i * 97 + (speckle(i, 3, 3) % 40).to_i64()
+        let cy = 26 + (speckle(i, 4, 3) % (low / 2).to_u64()).to_i64()
+        draw_cloud(mut c, cx, cy, light, i)
+    }
+}
+
+fn draw_cloud(mut c: Canvas, x: i64, y: i64, light: Light, seed: i64) {
+    let white = blend(0xffffff, light.glow, 20 + light.dark * 65 / 100)
+    let under = blend(light.glow, light.sky, 45)
+    let lumps = 2 + (speckle(seed, 1, 12) % 3).to_i64()
+    let puff = Canvas.new(100, 40)
+    for pass in 0i64..2 {
+        for i in -lumps..=lumps {
+            let r = 4 + (lumps - i.abs()) * 2 + (speckle(i, seed, 11) % 4).to_i64()
+            puff.oval(50 + i * 7, 30 - r / 2 - pass * 2, r + 2, r * 3 / 4, if pass == 0 { under } else { white })
+        }
+    }
+    // clouds have flat bottoms
+    for j in 0i64..30 {
+        for i in 0i64..100 { if puff.at(i, j) is .Some(ink) { c.dot(x - 50 + i, y - 30 + j, ink) } }
+    }
+}
+
+fn draw_garden(mut c: Canvas, l: Layout, light: Light) {
+    let ground = l.h - FLOOR
+    let inks: Vec<u32> = [0xa9cfc4, 0x86ba9a, 0x5f9f78]
+    for layer in 0i64..3 {
+        let ink = light.outside(inks[layer.to_u64()])
+        let k = layer.to_f64()
+        for x in 0..l.w {
+            let u = x.to_f64()
+            let up = 74.0 - k * 17.0 + std.f64.sin(u * 0.017 + k * 2.1) * 13.0 + std.f64.sin(u * 0.041 + k) * 5.0
+            let top = ground - up.to_i64()
+            for y in top..l.h { c.dot(x, y, if y == top { blend(ink, 0xffffff, 18 - light.dark / 8) } else { ink }) }
+        }
+    }
+    for i in 0i64..l.w / 17 + 2 {
+        let x = i * 17 + (speckle(i, 5, 5) % 9).to_i64()
+        let r = 8 + (speckle(i, 6, 5) % 9).to_i64()
+        let y = ground - 6 - (speckle(i, 7, 5) % 12).to_i64()
+        let green: u32 = if i % 4 == 1 { 0x3f7f6a } else { 0x4b8f66 }
+        for lump in 0i64..5 {
+            let ox = (speckle(lump, i, 6) % (r * 2).to_u64()).to_i64() - r
+            let oy = -(speckle(lump, i, 7) % r.to_u64()).to_i64()
+            c.oval(x + ox, y + oy, r * 2 / 3, r * 2 / 3, light.outside(green))
+            c.oval(x + ox - 1, y + oy - 2, r / 2, r / 3, light.outside(blend(green, 0xd7eb9a, 26)))
+        }
+        c.box(x - r, y, r * 2, 40, light.outside(blend(green, 0x24505a, 25)))
+    }
+}
+
+/// Bars that go between the plants, so nothing gets a line through its head.
+fn draw_frame(mut c: Canvas, l: Layout) {
+    let low = l.h - FLOOR
+    let half = (l.w - SIDE * 2) / (l.cols * 2)
+    for i in 0..=l.cols {
+        let x = SIDE + (l.w - SIDE * 2) * i / l.cols
+        bar(mut c, x - 2, BEAM, low - BEAM)
+    }
+    // an arch at the top of every pane
+    let rise: i64 = 22
+    for i in 0..l.cols {
+        let x = l.pot_x(i)
+        for d in -half..=half {
+            let t = d.to_f64() / half.to_f64()
+            let y = BEAM + rise - (rise.to_f64() * std.f64.sqrt(std.f64.max(1.0 - t * t, 0.0))).to_i64()
+            c.box(x + d, BEAM, 1, y - BEAM, GLASS.mid)
+            c.dot(x + d, y, GLASS.shade)
+            c.dot(x + d, y + 1, GLASS.dark)
+            if y - BEAM > 3 { c.dot(x + d, y - 1, GLASS.light) }
+        }
+    }
+}
+
+fn bar(mut c: Canvas, x: i64, y: i64, h: i64) {
+    c.box(x - 1, y, 6, h, GLASS.dark)
+    c.box(x, y, 1, h, GLASS.light)
+    c.box(x + 1, y, 2, h, GLASS.mid)
+    c.box(x + 3, y, 1, h, GLASS.shade)
+}
+
+/// Light falling across the glass.
+fn draw_shine(mut c: Canvas, l: Layout, light: Light) {
+    let strong = 16 - light.dark / 10
+    for y in 0..l.h - FLOOR {
+        for x in 0..l.w {
+            let d = (x + y * 2 / 3) % 118
+            if d < 20 || (d > 25 && d < 31) { c.tint(x, y, 0xffffff, strong) }
+        }
+    }
+}
+
+fn draw_shelf(mut c: Canvas, l: Layout, y: i64) {
+    c.box(0, y - 1, l.w, 1, INK)
+    for x in 0..l.w {
+        let n = speckle(x / 5, y, 21) % 7
+        c.dot(x, y, WOOD.shine)
+        c.dot(x, y + 1, if n == 0 { WOOD.mid } else { WOOD.light })
+        c.dot(x, y + 2, WOOD.dark)
+        for k in 3i64..BOARD - 1 {
+            let grain = speckle(x / 9, k + y, 22) % 6
+            c.dot(x, y + k, if k == 3 { blend(WOOD.mid, WOOD.light, 45) } else if grain == 0 { WOOD.shade } else { WOOD.mid })
+        }
+    }
+    c.box(0, y + BOARD - 1, l.w, 1, INK)
+    for i in 0..=l.cols {
+        let x = SIDE + (l.w - SIDE * 2) * i / l.cols
+        for k in 0i64..9 {
+            c.box(x - 1, y + BOARD + k, 9 - k, 1, WOOD.shade)
+            c.dot(x + 8 - k, y + BOARD + k, INK)
+            c.dot(x - 2, y + BOARD + k, INK)
+        }
+        c.dot(x, y + 5, WOOD.dark)
+        c.dot(x, y + 7, WOOD.dark)
+    }
+}
+
+fn draw_floor(mut c: Canvas, l: Layout) {
+    let top = l.h - FLOOR
+    let wall = top + 15
+    c.box(0, top, l.w, wall - top, 0x7f9c8d)
+    for x in 0..l.w {
+        if x % 9 == 0 { c.box(x, top, 1, wall - top, 0x66847a) }
+        if x % 9 == 1 { c.box(x, top, 1, wall - top, 0x93ae9b) }
+    }
+    c.tint_box(0, top, l.w, 7, INK, 28)
+    c.box(0, wall - 1, l.w, 1, 0x4b6a66)
+    // the tiles get wider towards the front so it looks like a floor
+    let y = wall
+    let deep: i64 = 4
+    let n: i64 = 0
+    while y < l.h {
+        for x in 0..l.w {
+            let wide = 14 + n * 6
+            let odd = ((x - l.w / 2 + 6000 * wide) / wide + n) % 2 == 0
+            c.box(x, y, 1, deep, if odd { 0xc98b66 } else { 0xb8755a })
+            if speckle(x, y, 31) % 23 == 0 { c.tint(x, y + deep / 2, 0xf3c79a, 50) }
+        }
+        c.box(0, y, l.w, 1, 0xdca27a)
+        y += deep
+        deep += 3
+        n += 1
+    }
+}
+
+fn draw_beam(mut c: Canvas, l: Layout) {
+    c.box(0, 0, l.w, BEAM, WOOD.mid)
+    c.box(0, 0, l.w, 2, WOOD.shade)
+    c.box(0, BEAM - 3, l.w, 1, WOOD.light)
+    c.box(0, BEAM - 2, l.w, 1, WOOD.shade)
+    c.box(0, BEAM - 1, l.w, 1, INK)
+    for x in 0..l.w {
+        if speckle(x / 7, 1, 41) % 4 == 0 { c.dot(x, 4, WOOD.shade) }
+        if speckle(x / 11, 2, 41) % 4 == 0 { c.dot(x, 6, WOOD.shade) }
+    }
+    // ivy grows in from both corners
+    let ivy = Canvas.new(l.w, l.h)
+    for side in 0i64..2 {
+        for i in 0i64..9 {
+            let x = if side == 0 { i * 7 } else { l.w - 1 - i * 7 }
+            let long = 40 - i * 4 + (speckle(i, side, 42) % 16).to_i64()
+            for k in 0..long {
+                let sx = x + std.f64.round(std.f64.sin(k.to_f64() * 0.22 + i.to_f64()) * 1.6).to_i64()
+                ivy.dot(sx, k + 2, 0x3c6b4a)
+                if k % 4 == 1 {
+                    let s: i64 = if k % 8 == 1 { 1 } else { -1 }
+                    let leafy: u32 = if speckle(k, i, 43) % 3 == 0 { 0x8cc46a } else { 0x5fa35a }
+                    ivy.box(sx + s, k + 1, 2, 3, leafy)
+                    ivy.box(sx + s * 2, k + 1, 2, 2, leafy)
+                    ivy.dot(sx + s, k + 1, blend(leafy, 0xf2ffc0, 45))
+                }
+            }
+        }
+    }
+    ivy.outline(0x27463f)
+    c.paste(ivy, 0, 0)
+}
+
+fn draw_sign(mut c: Canvas, l: Layout, light: Light, name: str, font: Font) {
+    let text = font.fit(name, 150)
+    let w = font.width(text) + 18
+    let x = (l.w - w) / 2
+    let y: i64 = 7
+    let sign = Canvas.new(l.w, 40)
+    for cord in [x + 7, x + w - 8] { sign.box(cord, 0, 1, y, 0xe9d3a6) }
+    sign.box(x, y, w, 15, WOOD.light)
+    sign.box(x, y, w, 1, WOOD.shine)
+    sign.box(x, y + 13, w, 2, WOOD.mid)
+    for i in 0..w { if speckle(i / 6, 3, 51) % 3 == 0 { sign.dot(x + i, y + 3, WOOD.mid) } }
+    sign.dot(x + 2, y + 2, WOOD.dark)
+    sign.dot(x + w - 3, y + 2, WOOD.dark)
+    font.draw(mut sign, x + 9, y + 4, text, 0x5a2f3a)
+    sign.outline(INK)
+    sign.wash(light.shade, light.amount / 2)
+    c.paste(sign, 0, 0)
+}
+
+/// The basket that picked fruit lands in.
+pub fn Layout.basket(l: Layout) -> (i64, i64) { (l.clear_of_brackets(l.w * 3 / 4), l.h - 5) }
+
+fn Layout.clear_of_brackets(l: Layout, x: i64) -> i64 {
+    // with 1 plant the only brackets are at the ends, and both would land in the middle
+    if !l.hung || l.cols == 1 { return x }
+    l.pot_x((x - SIDE) * l.cols / (l.w - SIDE * 2))
+}
+
+fn draw_props(mut c: Canvas, l: Layout) {
+    let props = Canvas.new(l.w, l.h)
+    let low = l.h - 5
+    draw_can(mut props, l.w / 7, low - 13)
+    // spare pots
+    let px = l.w * 2 / 7
+    for i in 0i64..3 {
+        let y = low - 9 - i * 4
+        props.box(px - 6, y, 13, 4, CLAY.light)
+        props.box(px - 6, y + 3, 13, 1, CLAY.shade)
+        props.box(px + 3, y, 4, 4, CLAY.mid)
+    }
+    for k in 0i64..6 { props.box(px - 5 + k / 3, low - 5 + k, 11 - k / 3 * 2, 1, if k == 0 { CLAY.shade } else { CLAY.mid }) }
+    draw_cat(mut props, l.w / 2 + 8, low - 10)
+    let (bx, by) = l.basket()
+    draw_basket(mut props, bx, by - 8)
+    props.outline(INK)
+    for x in [l.w / 7, px, l.w / 2 + 8, bx] { c.tint_box(x - 14, low, 30, 2, INK, 30) }
+    c.paste(props, 0, 0)
+}
+
+/// The watering can, tipped or not.
+pub fn draw_can(mut c: Canvas, x: i64, y: i64) {
+    c.stamp(x - 12, y, [
+        "............3333......"
+        "4..........3....3....."
+        ".44.......3......3...."
+        "..344....2222222..3..."
+        "...33...222222211.3..."
+        "....33..233222211.3..."
+        ".....33.233222211.3..."
+        "......3323322221133..."
+        ".......3233222211....."
+        "........233222211....."
+        "........222222211....."
+        "........222222111....."
+        "........211111111....."
+    ], [0x3f6f86, 0x5b98ab, 0x8cc6cc, 0xc6e8e2])
+}
+
+fn draw_basket(mut c: Canvas, x: i64, y: i64) {
+    c.stamp(x - 11, y - 4, [
+        ".......33333333......."
+        "....333........333...."
+        "...3..............3..."
+        "..3................3.."
+        "1333333333333333333331"
+        ".22122122122122122122."
+        ".12212212212212212212."
+        ".21221221221221221221."
+        "..2212212212212212212."
+        "..212212212212212212.."
+        "..122122122122122122.."
+        "...2222222222222222..."
+    ], [0x8f5a3a, 0xc98d4f, 0xe9bd7c])
+}
+
+/// Just the woven part, so berries can sit behind it.
+pub fn draw_basket_front(mut c: Canvas, x: i64, y: i64) {
+    let whole = Canvas.new(28, 20)
+    draw_basket(mut whole, 13, 6)
+    whole.outline(INK)
+    for j in 6i64..20 {
+        for i in 0i64..28 { if whole.at(i, j) is .Some(ink) { c.dot(x - 13 + i, y - 6 + j, ink) } }
+    }
+}
+
+fn draw_cat(mut c: Canvas, x: i64, y: i64) {
+    c.stamp(x - 13, y - 1, [
+        ".....1...1..............."
+        "....121.121.............."
+        "....1111111...11111......"
+        "...111111111111111111...."
+        "...141114111121112111 1.."
+        "...1115111111211121111..."
+        "....31113111111111111111."
+        "....3333311111111111111.1"
+        "..133333311111111111111.1"
+        "..11333111111111111111111"
+        "...111111111111111111111."
+    ], [0xe59a55, 0xb96a40, 0xfbe6c8, INK, 0xe07a7a])
+}
+
+/// String lights along the beam. They come on when it gets dark.
+fn draw_lights(mut c: Canvas, l: Layout, light: Light) {
+    let gap: i64 = 26
+    for x in 0..l.w { c.dot(x, BEAM + 1 + hang(x, gap * 2), 0x3b4a4a) }
+    let i: i64 = 0
+    while i * gap < l.w + gap {
+        let x = i * gap + gap / 2
+        let y = BEAM + 3 + hang(x, gap * 2)
+        let bulb: u32 = match i % 4 {
+            0 => 0xffd76a
+            1 => 0xff9f7a
+            2 => 0xffe9a8
+            _ => 0xffb86a
+        }
+        if light.dark > 25 {
+            for r in [13i64, 8, 5] {
+                for j in -r..=r {
+                    for k in -r..=r { if k * k + j * j < r * r { c.tint(x + k, y + 1 + j, bulb, light.dark * 13 / 100) } }
+                }
+            }
+        }
+        c.box(x - 1, y - 1, 3, 1, 0x3b4a4a)
+        let ink = if light.dark > 25 { bulb } else { blend(bulb, 0xdfe6da, 45) }
+        c.box(x - 1, y, 3, 3, ink)
+        c.dot(x, y + 3, ink)
+        c.dot(x - 1, y, 0xffffff)
+        i += 1
+    }
+}
+
+// how far a string droops when its pinned up every `wide` dots
+fn hang(x: i64, wide: i64) -> i64 {
+    let d = x % wide - wide / 2
+    5 - d * d * 5 * 4 / (wide * wide)
+}

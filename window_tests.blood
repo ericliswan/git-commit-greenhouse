@@ -1,0 +1,80 @@
+namespace greenhouse.window
+
+test "a window on a sharp screen fits in real pixels" {
+    let s = Stage.new(App.new("/x"))
+    s.stale = false
+    s.fit(ui.WindowInfo { w: 800.0, h: 600.0, scale: 2.0, focused: true })
+    assert(s.app.wide == 1600 && s.app.high == 1200 && s.app.scale == 2)
+    assert(s.stale)
+}
+
+test "a window thats the same size isnt painted again" {
+    let s = Stage.new(App.new("/x"))
+    let info = ui.WindowInfo { w: 800.0, h: 600.0, scale: 1.0, focused: false }
+    s.fit(info)
+    s.stale = false
+    s.fit(info)
+    assert(!s.stale)
+    assert(!s.focused)
+}
+
+test "a window with no size yet is left alone" {
+    let s = Stage.new(App.new("/x"))
+    let was = s.app.wide
+    s.fit(ui.WindowInfo { focused: true })
+    assert(s.app.wide == was)
+}
+
+test "it only hurries while something is happening" {
+    let s = Stage.new(App.new("/x"))
+    let idle = s.beat()
+    s.focused = false
+    assert(s.beat() > idle)
+    s.app.moments.push(Moment { path: "a", kind: .Watered, start: 0 })
+    assert(s.beat() < idle)
+}
+
+fn on_a_mac() -> ui.DisplayMetrics {
+    let m = ui.DisplayMetrics.zero()
+    m.frame = std.simd.f32x4.from_array([0.0, 0.0, 1440.0, 900.0])
+    m.visible = std.simd.f32x4.from_array([0.0, 70.0, 1440.0, 800.0])
+    m
+}
+
+fn floating() -> Stage {
+    let s = Stage.new(App.new("/x"))
+    s.app.floating = true
+    s
+}
+
+test "the floating shelf starts just above the dock, in the middle" {
+    let s = floating()
+    s.settle(.None, .Some(on_a_mac()))
+    let .Some(p) = s.spot else { assert(false); return }
+    assert(p.y == 70.0)
+    assert(p.x * 2.0 + s.points().w == 1440.0)
+}
+
+test "dragging the floating shelf moves it and doesnt click" {
+    let s = floating()
+    let c = ui.Cmds.new<Msg>()
+    on(mut s, .Pull { x: 30, y: 10 }, mut c)
+    s.settle(.Some((100.0, 200.0)), .Some(on_a_mac()))
+    // down the screen is a smaller number on a mac
+    assert(s.spot == .Some(ui.app.Point { x: 130.0, y: 190.0 }))
+    let cross = cross_box(s.app.layout())
+    on(mut s, .Drop { x: cross.x + 4, y: cross.y + 4 }, mut c)
+    assert(!s.app.done)
+    s.settle(.Some((130.0, 190.0)), .Some(on_a_mac()))
+    assert(s.spot == .Some(ui.app.Point { x: 130.0, y: 190.0 }))
+}
+
+test "a wobbly click on the cross still closes the floating shelf" {
+    let s = floating()
+    let c = ui.Cmds.new<Msg>()
+    let cross = cross_box(s.app.layout())
+    on(mut s, .Pull { x: 1, y: 2 }, mut c)
+    on(mut s, .Drop { x: cross.x + 4, y: cross.y + 4 }, mut c)
+    assert(s.pull == (0i64, 0i64))
+    assert(s.app.done)
+}

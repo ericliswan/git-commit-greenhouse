@@ -1,0 +1,41 @@
+namespace greenhouse.repo
+
+test "file names give a language" {
+    assert Language.of_file("src/main.py") == .Some(.Python)
+    assert Language.of_file("Assets/Player.CS") == .Some(.CSharp)
+    assert Language.of_file("a.b/readme") == .None
+    assert Language.of_file("icon.png") == .None
+    assert Language.of_file("py") == .None
+}
+
+// the same shape git answers with, sizes padded to line up
+priv fn listing(files: Vec<(str, u64)>) -> str {
+    let out = ""
+    for f in files { out.push("100644 blob 3fa5b20c     ${f.1}\t${f.0}\0") }
+    out
+}
+
+test "the language with the most bytes wins, not the most files" {
+    let files = listing([("app.swift", 900), ("a.py", 100), ("b.py", 100), ("c.py", 100)])
+    assert main_language(files) == .Swift
+}
+
+test "pictures and notes dont count" {
+    assert main_language(listing([("hero.png", 900000), ("README.md", 5000), ("run.go", 10)])) == .Go
+    assert main_language(listing([("README.md", 5000)])) == .Other
+    assert main_language("") == .Other
+}
+
+test "one huge file cant outweigh the real code" {
+    let files = listing([("data.js", 9000000), ("a.rs", 40000), ("b.rs", 40000)])
+    assert main_language(files) == .Rust
+}
+
+test "code that isnt yours is skipped" {
+    let files = listing([("node_modules/x/index.js", 50000), ("web/vendor/y.php", 50000), ("main.py", 20)])
+    assert main_language(files) == .Python
+}
+
+test "a submodule has no size and is skipped" {
+    assert main_language("160000 commit 3fa5b20c       -\tlib.py\0") == .Other
+}

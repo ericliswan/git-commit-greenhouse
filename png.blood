@@ -1,0 +1,7 @@
+namespace greenhouse.art
+
+/// Saves a picture as a PNG, with every pixel blown up `scale` times.
+pub fn Canvas.save(c: Canvas, path: str, scale: i64) needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
+    let picture = image.Image { w: (c.w * scale).to_u32(), h: (c.h * scale).to_u32(), pixels: c.to_rgba(scale) }
+    std.sys.Fs.write(path, image.png_encode(picture)?)?
+}

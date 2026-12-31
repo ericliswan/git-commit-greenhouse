@@ -1,0 +1,79 @@
+namespace greenhouse.plant
+
+/// How grown up a plant is. Total commits decide it, so a plant never shrinks.
+@derive(Copy, Eq, Show) pub enum Stage { Seed, Sprout, Leafy, Grown, Big }
+
+/// Everything the drawing needs to know about a plant, worked out from its project.
+@derive(Eq, Show) pub struct Plant {
+    pub name: str
+    pub language: greenhouse.repo.Language
+    pub stage: Stage
+    /// 0 for an empty pot up to 100 for a huge one.
+    pub size: u64
+    /// 0 is fresh, 100 is as droopy as it gets.
+    pub droop: u64
+    /// Left alone for so long that its resting, like a garden in winter. It wakes up on the next commit.
+    pub asleep: bool
+    pub flowers: u64
+    pub weeds: u64
+    pub fruit: u64
+    /// Comes from the name, so a project keeps the same pot and the same leaves forever.
+    pub seed: u64
+}
+
+priv const DAY: i64 = 86400
+priv const FRESH_DAYS: i64 = 7
+priv const DROOPY_DAYS: i64 = 35
+priv const SLEEP_DAYS: i64 = 56
+
+// more than this just turns into a smudge
+priv const MOST_FLOWERS: u64 = 7
+priv const MOST_WEEDS: u64 = 6
+pub const MOST_FRUIT: u64 = 8
+
+pub fn Plant.of(repo: greenhouse.repo.Repo, now: i64) -> Plant {
+    let age = match repo.last {
+        .Some(c) => std.num.max(now - c.when, 0)
+        .None => 0
+    }
+    let asleep = age >= SLEEP_DAYS * DAY
+    Plant {
+        name: repo.name.clone()
+        language: repo.language
+        stage: stage_of(repo.commits)
+        size: size_of(repo.commits)
+        droop: if asleep { 0 } else { droop_of(age) }
+        asleep
+        flowers: std.num.min(repo.recent, MOST_FLOWERS)
+        weeds: std.num.min(repo.changed, MOST_WEEDS)
+        fruit: std.num.min(repo.unpushed ?? 0, MOST_FRUIT)
+        seed: std.hash.fnv1a(repo.name)
+    }
+}
+
+pub fn stage_of(commits: u64) -> Stage {
+    if commits == 0 { return .Seed }
+    if commits < 5 { return .Sprout }
+    if commits < 25 { return .Leafy }
+    if commits < 80 { return .Grown }
+    .Big
+}
+
+// each doubling adds the same bit of height, so early commits show and commit 900 doesnt hit the roof
+priv fn size_of(commits: u64) -> u64 {
+    let size: u64 = 0
+    let step: u64 = 1
+    let left = commits
+    while left > 0 {
+        let taken = std.num.min(left, step)
+        size += taken * 12 / step
+        left -= taken
+        step *= 2
+    }
+    std.num.min(size, 100)
+}
+
+priv fn droop_of(age: i64) -> u64 {
+    let late = std.num.clamp(age - FRESH_DAYS * DAY, 0, (DROOPY_DAYS - FRESH_DAYS) * DAY)
+    (late * 100 / ((DROOPY_DAYS - FRESH_DAYS) * DAY)).to_u64()
+}

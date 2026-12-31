@@ -1,0 +1,51 @@
+namespace greenhouse.art
+
+test "dots off the edge are left out" {
+    let c = Canvas.new(2, 2)
+    let outside: Vec<(i64, i64)> = [(-1, 0), (0, -1), (2, 0), (0, 2)]
+    for (x, y) in outside { c.dot(x, y, 0xffffff) }
+    for y in 0i64..2 { for x in 0i64..2 { assert c.at(x, y) == .None } }
+}
+
+test "black is a colour, not an empty dot" {
+    let c = Canvas.new(1, 1)
+    c.dot(0, 0, 0)
+    assert c.at(0, 0) == .Some(0)
+}
+
+test "blending goes all the way and stops there" {
+    assert blend(0x102030, 0xf0e0d0, 0) == 0x102030
+    assert blend(0x102030, 0xf0e0d0, 100) == 0xf0e0d0
+    assert blend(0x102030, 0xf0e0d0, 400) == 0xf0e0d0
+    assert blend(0x000000, 0x6432c8, 50) == 0x321964
+}
+
+test "an outline goes around the shape and leaves it alone" {
+    let c = Canvas.new(5, 5)
+    c.dot(2, 2, 1)
+    c.outline(2)
+    assert c.at(2, 2) == .Some(1)
+    let sides: Vec<(i64, i64)> = [(1, 2), (3, 2), (2, 1), (2, 3)]
+    for (x, y) in sides { assert c.at(x, y) == .Some(2) }
+    assert c.at(1, 1) == .None
+}
+
+test "blowing it up keeps the colour order and the empty bits" {
+    let c = Canvas.new(2, 1)
+    c.dot(0, 0, 0x010203)
+    let row: Vec<u8> = [1, 2, 3, 255, 1, 2, 3, 255, 0, 0, 0, 0, 0, 0, 0, 0]
+    let out = c.to_rgba(2)
+    assert out.slice(0, 16) == row
+    assert out.slice(16, 32) == row
+}
+
+test "paste skips empty dots and falls off the edges quietly" {
+    let small = Canvas.new(2, 1)
+    small.dot(1, 0, 7)
+    let c = Canvas.new(2, 2)
+    c.box(0, 0, 2, 2, 5)
+    c.paste(small, -1, 0)
+    c.paste(small, 1, 1)
+    assert c.at(0, 0) == .Some(7)
+    assert c.at(1, 1) == .Some(5)
+}

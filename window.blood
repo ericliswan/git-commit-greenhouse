@@ -1,0 +1,234 @@
+namespace greenhouse.window
+
+/// What gets handed to the window. The picture is painted between turns and `draw` only puts it up.
+pub struct Stage {
+    pub app: App
+    pub picture: ui.ImageId
+    /// The size of the picture, in points.
+    pub size: ui.Size
+    pub focused: bool
+    /// Something changed, so it needs painting again.
+    pub stale: bool
+    /// Where the floating shelf sits on the screen. `.None` lets the system choose.
+    pub spot: Option<ui.app.Point>
+    /// How far the floating shelf still has to go to catch up with the pointer.
+    pub pull: (i64, i64)
+    /// Its being dragged, so letting go isnt a click.
+    pub dragged: bool
+    /// Somebody has moved it, so it stays where they put it.
+    pub moved: bool
+}
+
+pub fn Stage.new(app: App) -> Stage {
+    Stage { app: app.clone(), picture: ui.ImageId.none(), size: ui.Size { w: 0.0, h: 0.0 }, focused: true, stale: true, spot: .None, pull: (0i64, 0i64), dragged: false, moved: false }
+}
+
+/// Opens the greenhouse and stays until its closed. False means there was no window to open.
+pub fn open(folder: str, floating: bool) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, ui.WindowHost } {
+    let news = std.sync.Channel.new<Vec<greenhouse.repo.Repo>>(0)
+    let watched = std.sync.Atomic.new(true)
+    let opened = true
+    scope {
+        let reader = fork { keep_reading(folder, news, watched) }
+        opened = show(folder, floating, news, watched)
+        // otherwise closing the window waits for the reader to finish its nap
+        std.tasks.Task.cancel(move reader)
+    }
+    std.sync.Channel.release(move news)
+    opened
+}
+
+/// Looks at the projects again and again on its own thread, and sends them over when something is different.
+priv fn keep_reading(folder: str, news: std.sync.Channel<Vec<greenhouse.repo.Repo>>, watched: std.sync.Atomic<bool>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+    let repos: Vec<greenhouse.repo.Repo> = []
+    let counted: i64 = 0
+    let first = true
+    loop {
+        let now = std.time.wall_ns() / 1000000000
+        // recent commits stop being recent on their own, so count everything again each hour
+        let fresh = now - counted > 3600
+        let read: Option<Vec<greenhouse.repo.Repo>> = try greenhouse.look_again(folder, repos, now, fresh)
+        if read is .Some(next) {
+            if fresh { counted = now }
+            if first || next != repos {
+                let _ = news.try_send(next.clone())
+                repos = next.clone()
+                first = false
+            }
+        }
+        let naps: i64 = 0
+        while naps < WATCHED_NAPS || (naps < AWAY_NAPS && !watched.load(.Relaxed)) {
+            let slept: Option<()> = try std.tasks.sleep(std.time.millis(1000))
+            if slept.is_none() { return }
+            naps += 1
+        }
+    }
+}
+
+// seconds between looks, while the window is in front and while its behind something
+priv const WATCHED_NAPS: i64 = 4
+priv const AWAY_NAPS: i64 = 15
+
+priv fn show(folder: str, floating: bool, news: std.sync.Channel<Vec<greenhouse.repo.Repo>>, watched: std.sync.Atomic<bool>) -> bool needs { std.sys.Process, std.sys.Clock, ui.WindowHost } {
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    let stage = Stage.new(App.new(folder))
+    stage.app.floating = floating
+    let font = greenhouse.art.Font.new()
+    let back = Backdrop.new()
+    let shown = greenhouse.art.Canvas.new(1, 1)
+    let started = std.sys.Clock.now()
+    look_at_clock(mut stage.app)
+    while r.next(mut stage, shell, draw, on) {
+        if r.window(ui.app.MAIN) is .Some(info) { stage.fit(info) }
+        // before the news, otherwise a new moment starts late by however long the last nap was
+        stage.app.tick(((std.sys.Clock.now() - started) / 1000000).to_i64())
+        watched.store(stage.focused, .Relaxed)
+        while news.try_recv() is .Ok(repos) {
+            stage.app.take(repos)
+            stage.stale = true
+        }
+        if stage.app.to_open is .Some(path) {
+            open_folder(path)
+            stage.app.to_open = .None
+        }
+        if stage.app.done { break }
+        if floating { r.with_window(ui.app.MAIN) { mut win => stage.settle(win.panel_origin(), win.window_display()) } }
+        if !stage.stale { continue }
+        stage.stale = false
+        look_at_clock(mut stage.app)
+        let next = stage.app.paint(mut back, font)
+        if next.same(shown) && !stage.picture.is_none() { continue }
+        shown = next
+        let l = stage.app.layout()
+        let (wide, high) = (l.w * l.zoom, l.h * l.zoom)
+        let pixels = shown.to_rgba(l.zoom)
+        r.with_window(ui.app.MAIN) { mut win =>
+            stage.picture = win.replace_image(stage.picture, pixels, wide.to_u64(), high.to_u64())
+        }
+        stage.size = stage.points()
+        r.invalidate(ui.app.MAIN)
+    }
+    r.open_error_count() == 0
+}
+
+priv fn look_at_clock(mut a: App) needs { std.sys.Clock } {
+    a.now = std.time.wall_ns() / 1000000000
+    let hour: Option<f64> = try greenhouse.hour_now()
+    a.hour = hour ?? 12.0
+}
+
+/// Shows a project in Finder. Theres nothing useful to do when it doesnt work.
+priv fn open_folder(path: str) needs { std.sys.Process } {
+    let cmd = std.sys.command("open")
+    std.sys.arg(mut cmd, path)
+    let _out: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+}
+
+/// Keeps up with the size of the window.
+pub fn Stage.fit(mut s: Stage, info: ui.WindowInfo) {
+    s.focused = info.focused
+    let wide = (info.w * info.scale).to_i64()
+    let high = (info.h * info.scale).to_i64()
+    let scale = std.num.max(info.scale.to_i64(), 1)
+    if s.app.floating {
+        // the shelf decides how big the window is, not the other way round
+        if info.w > 0.0 && scale != s.app.scale {
+            s.app.scale = scale
+            s.stale = true
+        }
+        return
+    }
+    if wide < 1 || high < 1 || (wide == s.app.wide && high == s.app.high && scale == s.app.scale) { return }
+    s.app.resize(wide, high, scale)
+    s.stale = true
+}
+
+/// The size of the picture in points.
+fn Stage.points(s: Stage) -> ui.Size {
+    let l = s.app.layout()
+    let scale = s.app.scale.to_f32()
+    ui.Size { w: (l.w * l.zoom).to_f32() / scale, h: (l.h * l.zoom).to_f32() / scale }
+}
+
+/// Works out where the floating shelf goes: the bottom middle of the screen until somebody drags it.
+pub fn Stage.settle(mut s: Stage, at: Option<(f32, f32)>, screen: Option<ui.DisplayMetrics>) {
+    let .Some(m) = screen else { return }
+    // a mac counts up from the bottom of the screen
+    let down: f32 = if m.top_left_origin() { 1.0 } else { -1.0 }
+    if !s.moved {
+        let size = s.points()
+        let free = m.visible_rect()
+        let y = if m.top_left_origin() { free.y + free.h - size.h } else { free.y }
+        s.spot = .Some(ui.app.Point { x: free.x + (free.w - size.w) / 2.0, y })
+    }
+    if s.pull != (0i64, 0i64) {
+        if at is .Some(p) { s.spot = .Some(ui.app.Point { x: p.0 + s.pull.0.to_f32(), y: p.1 + s.pull.1.to_f32() * down }) }
+        s.moved = true
+        s.pull = (0i64, 0i64)
+    }
+}
+
+/// How long to wait between frames. A greenhouse with nothing going on can take its time.
+pub fn Stage.beat(s: Stage) -> i64 {
+    if s.app.busy() { 60 } else if s.focused { 250 } else { 1000 }
+}
+
+pub fn shell(s: Stage, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
+    let kind = if s.app.floating {
+        ui.app.WindowKind.OverlayHud { size: s.points(), origin: s.spot, level: .Floating }
+    } else {
+        ui.app.WindowKind.Standard { initial_size: ui.Size { w: 1160.0, h: 800.0 }, min: .Some(ui.Size { w: 640.0, h: 480.0 }) }
+    }
+    sh.window_with(ui.app.MAIN, "Greenhouse", ui.app.WindowSpec { kind, theme: .Dark })
+    sh.every("beat", std.time.millis(s.beat()), .Beat)
+}
+
+pub fn draw(_w: ui.app.Main, s: Stage, mut v: ui.View<Msg>) {
+    v.key(.Left, ui.Mods {}, .Step { by: -1 })
+    v.key(.Right, ui.Mods {}, .Step { by: 1 })
+    v.key(.Up, ui.Mods {}, .Row { by: -1 })
+    v.key(.Down, ui.Mods {}, .Row { by: 1 })
+    v.key(.PageUp, ui.Mods {}, .Page { by: -1 })
+    v.key(.PageDown, ui.Mods {}, .Page { by: 1 })
+    v.key(.Enter, ui.Mods {}, .Open)
+    v.key(.Escape, ui.Mods {}, .Close)
+    if s.picture.is_none() { return }
+    let dot = s.app.layout().zoom.to_f32() / s.app.scale.to_f32()
+    let floating = s.app.floating
+    v.stack("glass", ui.Box { w: .Fixed { pt: s.size.w }, h: .Fixed { pt: s.size.h } }) { mut v =>
+        v.on_drag { ev =>
+            let (x, y) = (((ev.x - ev.rect.x) / dot).to_i64(), ((ev.y - ev.rect.y) / dot).to_i64())
+            match ev.kind {
+                .Start => if floating { Option.None } else { Option.Some(Msg.Click { x, y }) }
+                .Move => if floating { Option.Some(Msg.Pull { x: (ev.x - ev.start_x).to_i64(), y: (ev.y - ev.start_y).to_i64() }) } else { Option.None }
+                .End => if floating { Option.Some(Msg.Drop { x, y }) } else { Option.None }
+                // a press that got interrupted isnt a click, so let go somewhere theres nothing to hit
+                .Cancel => if floating { Option.Some(Msg.Drop { x: -1, y: -1 }) } else { Option.None }
+            }
+        }
+        v.image("picture", s.size, s.picture)
+        v.describe_image(s.app.describe())
+    }
+}
+
+pub fn on(mut s: Stage, move msg: Msg, mut _c: ui.Cmds<Msg>) {
+    match msg {
+        .Pull { x, y } => {
+            // hands wobble a bit when they click
+            if !s.dragged && x * x + y * y < 16 { return }
+            s.dragged = true
+            // the window moves under the pointer, so this is always whats left to go and not a sum
+            s.pull = (x, y)
+        }
+        .Drop { x, y } => {
+            if !s.dragged { update(mut s.app, .Click { x, y }) }
+            s.dragged = false
+            s.stale = true
+        }
+        _ => {
+            update(mut s.app, msg)
+            s.stale = true
+        }
+    }
+}
