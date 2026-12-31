@@ -9,6 +9,8 @@ namespace greenhouse.art
     pub rows: i64
     /// How many screens of plants there are.
     pub pages: i64
+    /// Just a shelf, so the basket and the can hang under it.
+    pub hung: bool
 }
 
 pub const BEAM: i64 = 12
@@ -20,6 +22,8 @@ const ROW: i64 = 90
 const SIDE: i64 = 8
 // a card has to fit on one side or the other of any plant
 const ROOMY: i64 = 296
+// how many plants the floating shelf holds
+const LEDGE: i64 = 8
 
 /// Fits `count` plants into a window that is `wide` by `high` real pixels. Plants are drawn as big as they can be
 /// while they all still fit, and get split into pages when even the smallest size is too big.
@@ -38,10 +42,19 @@ pub fn Layout.fit(wide: i64, high: i64, count: i64, scale: i64) -> Layout {
                 rows = std.num.max((count + cols - 1) / cols, 1)
                 cols = std.num.max((count + rows - 1) / rows, 1)
             }
-            return Layout { zoom, w, h, cols, rows, pages }
+            return Layout { zoom, w, h, cols, rows, pages, hung: false }
         }
         zoom -= 1
     }
+}
+
+/// One shelf on its own, for floating on the desktop. It brings its own size instead of fitting into a window.
+pub fn Layout.shelf(count: i64, scale: i64) -> Layout {
+    let cols = std.num.clamp(count, 1, LEDGE)
+    let w = std.num.max(cols * CELL + SIDE * 2, ROOMY)
+    // 3 real pixels on a sharp screen and 2 on an old one, any bigger gets in the way
+    let zoom = (scale * 3 + 1) / 2
+    Layout { zoom, w, h: BEAM + ROW + FLOOR + 13, cols, rows: 1, pages: std.num.max((count + cols - 1) / cols, 1), hung: true }
 }
 
 pub fn Layout.per_page(l: Layout) -> i64 { l.cols * l.rows }

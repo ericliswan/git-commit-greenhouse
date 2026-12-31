@@ -8,7 +8,7 @@ pub struct Backdrop {
 }
 
 pub fn Backdrop.new() -> Backdrop {
-    Backdrop { room: greenhouse.art.Canvas.new(1, 1), l: greenhouse.art.Layout { zoom: 0, w: 1, h: 1, cols: 1, rows: 1, pages: 1 }, slot: -1 }
+    Backdrop { room: greenhouse.art.Canvas.new(1, 1), l: greenhouse.art.Layout { zoom: 0, w: 1, h: 1, cols: 1, rows: 1, pages: 1, hung: false }, slot: -1 }
 }
 
 /// One frame of the window, in art pixels.

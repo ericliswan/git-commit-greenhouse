@@ -2,6 +2,7 @@ namespace greenhouse.art
 
 const GLASS: Ramp = Ramp { dark: 0x5f7d78, shade: 0x92a99f, mid: 0xb9c9bc, light: 0xe9efe2, shine: 0xffffff }
 const WOOD: Ramp = Ramp { dark: 0x6e3f35, shade: 0x8a5038, mid: 0xa8663f, light: 0xd89a63, shine: 0xf0bd83 }
+const ROPE: u32 = 0xe0c08a
 
 // which dots go first when 2 colours are mixed by dithering
 const DITHER: [i64; 16] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]
@@ -24,6 +25,26 @@ pub fn draw_room(l: Layout, light: Light, name: str, font: Font) -> Canvas {
     c.paste(inside, 0, 0)
     draw_lights(mut c, l, light)
     draw_sign(mut c, l, light, name, font)
+    c
+}
+
+/// Just a shelf with nothing behind it, for floating on the desktop.
+pub fn draw_ledge(l: Layout, light: Light) -> Canvas {
+    let c = Canvas.new(l.w, l.h)
+    let y = l.shelf_y(0)
+    let under = y + BOARD
+    let (bx, by) = l.basket()
+    let hung = Canvas.new(l.w, l.h)
+    for x in [bx - 6, bx + 6] { hung.box(x, under, 1, by - 11 - under, ROPE) }
+    draw_basket(mut hung, bx, by - 8)
+    let can = l.clear_of_brackets(l.w / 7)
+    hung.box(can, under, 1, 9, ROPE)
+    draw_can(mut hung, can, under + 9)
+    hung.outline(INK)
+    c.paste(hung, 0, 0)
+    draw_shelf(mut c, l, y)
+    for x in [0i64, l.w - 1] { c.box(x, y - 1, 1, BOARD + 1, INK) }
+    c.wash(light.shade, light.amount)
     c
 }
 
@@ -268,7 +289,13 @@ fn draw_sign(mut c: Canvas, l: Layout, light: Light, name: str, font: Font) {
 }
 
 /// The basket that picked fruit lands in.
-pub fn Layout.basket(l: Layout) -> (i64, i64) { (l.w * 3 / 4, l.h - 5) }
+pub fn Layout.basket(l: Layout) -> (i64, i64) { (l.clear_of_brackets(l.w * 3 / 4), l.h - 5) }
+
+fn Layout.clear_of_brackets(l: Layout, x: i64) -> i64 {
+    // with 1 plant the only brackets are at the ends, and both would land in the middle
+    if !l.hung || l.cols == 1 { return x }
+    l.pot_x((x - SIDE) * l.cols / (l.w - SIDE * 2))
+}
 
 fn draw_props(mut c: Canvas, l: Layout) {
     let props = Canvas.new(l.w, l.h)
