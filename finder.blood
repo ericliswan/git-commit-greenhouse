@@ -1,0 +1,35 @@
+namespace greenhouse.repo
+
+// deep enough for work/client/project without wandering through a whole disk
+priv const DEPTH: u64 = 3
+
+/// Every git project in `folder`, in name order. Doesnt look for more projects inside a project.
+///
+/// A `.git` that is a file means a worktree or a submodule, thats the same project again so its left out.
+pub fn find_repos(folder: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let found: Vec<str> = []
+    // the folder you asked for has to open, anything further down can be skipped
+    let entries = std.sys.Fs.list(folder)?
+    look(folder, entries, DEPTH, mut found)
+    found
+}
+
+priv fn look(folder: str, entries: Vec<std.sys.DirEntry>, depth: u64, mut found: Vec<str>) needs { std.sys.Fs } {
+    for e in entries {
+        if e.name == ".git" {
+            if e.kind == .Dir { found.push(folder.clone()) }
+            return
+        }
+    }
+    if depth == 0 { return }
+    let names: Vec<str> = []
+    for e in entries {
+        if e.kind == .Dir && !e.name.starts_with(".") && e.name != "node_modules" { names.push(e.name.clone()) }
+    }
+    names.sort()
+    for name in names {
+        let inside = std.path.join(folder, name)
+        let listed: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(inside)
+        if listed is .Some(more) { look(inside, more, depth - 1, mut found) }
+    }
+}

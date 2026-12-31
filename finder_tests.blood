@@ -1,0 +1,41 @@
+namespace greenhouse.repo
+
+priv fn put(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text(path, "")?
+}
+
+test "finds projects, and doesnt look inside them" {
+    provide { std.sys.MemFs } {
+        for d in ["/w/pond/.git", "/w/pond/lib/.git", "/w/clients/shop/.git", "/w/notes"] { std.sys.Fs.make_dir_all(d)? }
+        assert find_repos("/w")? == ["/w/clients/shop", "/w/pond"]
+    }
+}
+
+test "worktrees and submodules are left out" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/w/pond/.git")?
+        std.sys.Fs.make_dir_all("/w/pond-copy")?
+        put("/w/pond-copy/.git")?
+        assert find_repos("/w")? == ["/w/pond"]
+    }
+}
+
+test "hidden folders, node_modules and very deep folders are left out" {
+    provide { std.sys.MemFs } {
+        for d in ["/w/.cache/a/.git", "/w/node_modules/b/.git", "/w/1/2/3/4/.git", "/w/1/2/c/.git"] { std.sys.Fs.make_dir_all(d)? }
+        assert find_repos("/w")? == ["/w/1/2/c"]
+    }
+}
+
+test "a folder that is a project is the only plant" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/w/.git")?
+        assert find_repos("/w")? == ["/w"]
+    }
+}
+
+test "a folder that isnt there is an error" {
+    provide { std.sys.MemFs } {
+        assert (try find_repos("/nope")).is_err()
+    }
+}
