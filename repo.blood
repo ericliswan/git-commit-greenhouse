@@ -1,0 +1,65 @@
+namespace greenhouse.repo
+
+@derive(Eq, Show) pub struct Commit {
+    pub id: str
+    /// When it was made, in seconds since 1970.
+    pub when: i64
+    pub subject: str
+}
+
+/// What the greenhouse knows about one project. It all comes from asking git questions, nothing here writes.
+@derive(Eq, Show) pub struct Repo {
+    pub name: str
+    pub path: str
+    pub language: Language
+    pub commits: u64
+    /// Commits in the last 2 weeks.
+    pub recent: u64
+    /// `.None` before the first commit.
+    pub last: Option<Commit>
+    /// Files with changes that arent committed.
+    pub changed: u64
+    /// Commits that arent on any remote, or `.None` when theres nowhere to push to.
+    pub unpushed: Option<u64>
+}
+
+pub const RECENT_DAYS: i64 = 14
+priv const DAY: i64 = 86400
+
+/// Which commit is checked out and how many files have changes.
+@derive(Eq, Show) pub struct Status { pub head: Option<str>, pub changed: u64 }
+
+/// Reads the answer of `git status --porcelain=v2 --branch`.
+pub fn Status.parse(text: str) -> Status {
+    let status = Status { head: .None, changed: 0 }
+    for line in text.lines() {
+        if line.starts_with("# branch.oid ") {
+            let id = line[13..line.len()].clone()
+            if id != "(initial)" { status.head = .Some(id) }
+        } else if !line.is_empty() && !line.starts_with("#") {
+            status.changed += 1
+        }
+    }
+    status
+}
+
+/// Reads the answer of `git log --format=%H%x09%ct%x09%s`, newest first.
+pub fn parse_log(text: str) -> Vec<Commit> {
+    let commits: Vec<Commit> = []
+    for line in text.lines() {
+        let parts = std.text.splitn(line, "\t", 3)
+        if parts.len() < 3 { continue }
+        let when: Option<i64> = try std.num.parse_i64(parts[1])
+        let .Some(seconds) = when else { continue }
+        commits.push(Commit { id: parts[0].clone(), when: seconds, subject: parts[2].clone() })
+    }
+    commits
+}
+
+pub fn count_recent(commits: Vec<Commit>, now: i64) -> u64 {
+    let count: u64 = 0
+    for c in commits {
+        if now - c.when < RECENT_DAYS * DAY { count += 1 }
+    }
+    count
+}

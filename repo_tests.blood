@@ -1,0 +1,39 @@
+namespace greenhouse.repo
+
+test "a clean project has no changes" {
+    let s = Status.parse("# branch.oid 3fa5b20\n# branch.head build\n# branch.ab +0 -0\n")
+    assert s.head == .Some("3fa5b20")
+    assert s.changed == 0
+}
+
+test "every changed or new file counts once" {
+    let s = Status.parse("# branch.oid 3fa5b20\n1 .M N... 100644 100644 100644 a b x.py\n2 R. N... 100644 100644 100644 a b R100 new.py\told.py\n? notes.txt\n")
+    assert s.changed == 3
+}
+
+test "a project with no commits has no head" {
+    let s = Status.parse("# branch.oid (initial)\n# branch.head main\n? a.txt\n")
+    assert s.head == .None
+    assert s.changed == 1
+}
+
+test "a log is read newest first and subjects keep their tabs" {
+    let log = parse_log("aaa\t2000\tadd a\tthing\nbbb\t1000\tstart\n")
+    assert log.len() == 2
+    assert log[0] == Commit { id: "aaa", when: 2000, subject: "add a\tthing" }
+    assert log[1].id == "bbb"
+}
+
+test "an empty commit message is still a commit" {
+    assert parse_log("aaa\t2000\t\n").len() == 1
+}
+
+test "only the last 2 weeks are recent" {
+    let day: i64 = 86400
+    let log: Vec<Commit> = [
+        Commit { id: "a", when: 99 * day, subject: "" }
+        Commit { id: "b", when: 87 * day, subject: "" }
+        Commit { id: "c", when: 86 * day, subject: "" }
+    ]
+    assert count_recent(log, 100 * day) == 2
+}
