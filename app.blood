@@ -60,6 +60,31 @@ pub fn App.layout(a: App) -> greenhouse.art.Layout {
     greenhouse.art.Layout.fit(a.wide, a.high, a.repos.len().to_i64(), a.scale)
 }
 
+/// A new window size, in real pixels. Whatever was picked stays on screen.
+pub fn App.resize(mut a: App, wide: i64, high: i64, scale: i64) {
+    let first = a.picked_index() ?? (a.page * a.layout().per_page())
+    a.wide = wide
+    a.high = high
+    a.scale = scale
+    let l = a.layout()
+    a.page = std.num.clamp(first / l.per_page(), 0, l.pages - 1)
+}
+
+/// The picture in words, for anyone who cant see it.
+pub fn App.describe(a: App) -> str {
+    if a.repos.is_empty() { return if a.loaded { "An empty greenhouse, there are no git projects in this folder" } else { "Reading projects" } }
+    let .Some(i) = a.picked_index() else { return "A greenhouse with ${a.repos.len()} projects" }
+    let r = a.repos[i.to_u64()]
+    let plant = greenhouse.plant.Plant.of(r, a.now)
+    let last = match r.last {
+        .Some(c) => "last commit ${greenhouse.ago(a.now - c.when)}: ${c.subject}"
+        .None => "no commits yet"
+    }
+    let parts: Vec<str> = [r.name.clone(), r.language.label(), mood(plant), chores(r), last]
+    let said = parts.filter { p => !p.is_empty() }
+    std.text.join(said, ", ")
+}
+
 /// Takes in a fresh read. Plants keep their places while the window is open, new ones go on the end.
 pub fn App.take(mut a: App, fresh: [greenhouse.repo.Repo]) {
     let next: Vec<greenhouse.repo.Repo> = []
