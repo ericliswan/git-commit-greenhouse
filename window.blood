@@ -9,20 +9,28 @@ pub struct Stage {
     pub focused: bool
     /// Something changed, so it needs painting again.
     pub stale: bool
+    /// Where the floating shelf sits on the screen. `.None` lets the system choose.
+    pub spot: Option<ui.app.Point>
+    /// How far the floating shelf still has to go to catch up with the pointer.
+    pub pull: (i64, i64)
+    /// Its being dragged, so letting go isnt a click.
+    pub dragged: bool
+    /// Somebody has moved it, so it stays where they put it.
+    pub moved: bool
 }
 
 pub fn Stage.new(app: App) -> Stage {
-    Stage { app: app.clone(), picture: ui.ImageId.none(), size: ui.Size { w: 0.0, h: 0.0 }, focused: true, stale: true }
+    Stage { app: app.clone(), picture: ui.ImageId.none(), size: ui.Size { w: 0.0, h: 0.0 }, focused: true, stale: true, spot: .None, pull: (0i64, 0i64), dragged: false, moved: false }
 }
 
 /// Opens the greenhouse and stays until its closed. False means there was no window to open.
-pub fn open(folder: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, ui.WindowHost } {
+pub fn open(folder: str, floating: bool) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks, ui.WindowHost } {
     let news = std.sync.Channel.new<Vec<greenhouse.repo.Repo>>(0)
     let watched = std.sync.Atomic.new(true)
     let opened = true
     scope {
         let reader = fork { keep_reading(folder, news, watched) }
-        opened = show(folder, news, watched)
+        opened = show(folder, floating, news, watched)
         // otherwise closing the window waits for the reader to finish its nap
         std.tasks.Task.cancel(move reader)
     }
@@ -61,10 +69,11 @@ priv fn keep_reading(folder: str, news: std.sync.Channel<Vec<greenhouse.repo.Rep
 priv const WATCHED_NAPS: i64 = 4
 priv const AWAY_NAPS: i64 = 15
 
-priv fn show(folder: str, news: std.sync.Channel<Vec<greenhouse.repo.Repo>>, watched: std.sync.Atomic<bool>) -> bool needs { std.sys.Process, std.sys.Clock, ui.WindowHost } {
+priv fn show(folder: str, floating: bool, news: std.sync.Channel<Vec<greenhouse.repo.Repo>>, watched: std.sync.Atomic<bool>) -> bool needs { std.sys.Process, std.sys.Clock, ui.WindowHost } {
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
     let stage = Stage.new(App.new(folder))
+    stage.app.floating = floating
     let font = greenhouse.art.Font.new()
     let back = Backdrop.new()
     let shown = greenhouse.art.Canvas.new(1, 1)
@@ -83,6 +92,8 @@ priv fn show(folder: str, news: std.sync.Channel<Vec<greenhouse.repo.Repo>>, wat
             open_folder(path)
             stage.app.to_open = .None
         }
+        if stage.app.done { break }
+        if floating { r.with_window(ui.app.MAIN) { mut win => stage.settle(win.panel_origin(), win.window_display()) } }
         if !stage.stale { continue }
         stage.stale = false
         look_at_clock(mut stage.app)
@@ -95,7 +106,7 @@ priv fn show(folder: str, news: std.sync.Channel<Vec<greenhouse.repo.Repo>>, wat
         r.with_window(ui.app.MAIN) { mut win =>
             stage.picture = win.replace_image(stage.picture, pixels, wide.to_u64(), high.to_u64())
         }
-        stage.size = ui.Size { w: wide.to_f32() / stage.app.scale.to_f32(), h: high.to_f32() / stage.app.scale.to_f32() }
+        stage.size = stage.points()
         r.invalidate(ui.app.MAIN)
     }
     r.open_error_count() == 0
@@ -120,9 +131,42 @@ pub fn Stage.fit(mut s: Stage, info: ui.WindowInfo) {
     let wide = (info.w * info.scale).to_i64()
     let high = (info.h * info.scale).to_i64()
     let scale = std.num.max(info.scale.to_i64(), 1)
+    if s.app.floating {
+        // the shelf decides how big the window is, not the other way round
+        if info.w > 0.0 && scale != s.app.scale {
+            s.app.scale = scale
+            s.stale = true
+        }
+        return
+    }
     if wide < 1 || high < 1 || (wide == s.app.wide && high == s.app.high && scale == s.app.scale) { return }
     s.app.resize(wide, high, scale)
     s.stale = true
+}
+
+/// The size of the picture in points.
+fn Stage.points(s: Stage) -> ui.Size {
+    let l = s.app.layout()
+    let scale = s.app.scale.to_f32()
+    ui.Size { w: (l.w * l.zoom).to_f32() / scale, h: (l.h * l.zoom).to_f32() / scale }
+}
+
+/// Works out where the floating shelf goes: the bottom middle of the screen until somebody drags it.
+pub fn Stage.settle(mut s: Stage, at: Option<(f32, f32)>, screen: Option<ui.DisplayMetrics>) {
+    let .Some(m) = screen else { return }
+    // a mac counts up from the bottom of the screen
+    let down: f32 = if m.top_left_origin() { 1.0 } else { -1.0 }
+    if !s.moved {
+        let size = s.points()
+        let free = m.visible_rect()
+        let y = if m.top_left_origin() { free.y + free.h - size.h } else { free.y }
+        s.spot = .Some(ui.app.Point { x: free.x + (free.w - size.w) / 2.0, y })
+    }
+    if s.pull != (0i64, 0i64) {
+        if at is .Some(p) { s.spot = .Some(ui.app.Point { x: p.0 + s.pull.0.to_f32(), y: p.1 + s.pull.1.to_f32() * down }) }
+        s.moved = true
+        s.pull = (0i64, 0i64)
+    }
 }
 
 /// How long to wait between frames. A greenhouse with nothing going on can take its time.
@@ -131,7 +175,11 @@ pub fn Stage.beat(s: Stage) -> i64 {
 }
 
 pub fn shell(s: Stage, mut sh: ui.app.Shell<ui.app.Main, Msg>) {
-    let kind = ui.app.WindowKind.Standard { initial_size: ui.Size { w: 1160.0, h: 800.0 }, min: .Some(ui.Size { w: 640.0, h: 480.0 }) }
+    let kind = if s.app.floating {
+        ui.app.WindowKind.OverlayHud { size: s.points(), origin: s.spot, level: .Floating }
+    } else {
+        ui.app.WindowKind.Standard { initial_size: ui.Size { w: 1160.0, h: 800.0 }, min: .Some(ui.Size { w: 640.0, h: 480.0 }) }
+    }
     sh.window_with(ui.app.MAIN, "Greenhouse", ui.app.WindowSpec { kind, theme: .Dark })
     sh.every("beat", std.time.millis(s.beat()), .Beat)
 }
@@ -147,11 +195,17 @@ pub fn draw(_w: ui.app.Main, s: Stage, mut v: ui.View<Msg>) {
     v.key(.Escape, ui.Mods {}, .Close)
     if s.picture.is_none() { return }
     let dot = s.app.layout().zoom.to_f32() / s.app.scale.to_f32()
+    let floating = s.app.floating
     v.stack("glass", ui.Box { w: .Fixed { pt: s.size.w }, h: .Fixed { pt: s.size.h } }) { mut v =>
         v.on_drag { ev =>
-            if ev.kind == .Start {
-                .Some(Msg.Click { x: ((ev.x - ev.rect.x) / dot).to_i64(), y: ((ev.y - ev.rect.y) / dot).to_i64() })
-            } else { .None }
+            let (x, y) = (((ev.x - ev.rect.x) / dot).to_i64(), ((ev.y - ev.rect.y) / dot).to_i64())
+            match ev.kind {
+                .Start => if floating { Option.None } else { Option.Some(Msg.Click { x, y }) }
+                .Move => if floating { Option.Some(Msg.Pull { x: (ev.x - ev.start_x).to_i64(), y: (ev.y - ev.start_y).to_i64() }) } else { Option.None }
+                .End => if floating { Option.Some(Msg.Drop { x, y }) } else { Option.None }
+                // a press that got interrupted isnt a click, so let go somewhere theres nothing to hit
+                .Cancel => if floating { Option.Some(Msg.Drop { x: -1, y: -1 }) } else { Option.None }
+            }
         }
         v.image("picture", s.size, s.picture)
         v.describe_image(s.app.describe())
@@ -159,6 +213,22 @@ pub fn draw(_w: ui.app.Main, s: Stage, mut v: ui.View<Msg>) {
 }
 
 pub fn on(mut s: Stage, move msg: Msg, mut _c: ui.Cmds<Msg>) {
-    update(mut s.app, msg)
-    s.stale = true
+    match msg {
+        .Pull { x, y } => {
+            // hands wobble a bit when they click
+            if !s.dragged && x * x + y * y < 16 { return }
+            s.dragged = true
+            // the window moves under the pointer, so this is always whats left to go and not a sum
+            s.pull = (x, y)
+        }
+        .Drop { x, y } => {
+            if !s.dragged { update(mut s.app, .Click { x, y }) }
+            s.dragged = false
+            s.stale = true
+        }
+        _ => {
+            update(mut s.app, msg)
+            s.stale = true
+        }
+    }
 }

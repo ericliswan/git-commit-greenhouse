@@ -18,11 +18,12 @@ pub fn App.paint(a: App, mut back: Backdrop, font: greenhouse.art.Font) -> green
     // the light only has to move every 5 minutes
     let slot = (a.hour * 12.0).to_i64()
     if back.l != l || back.slot != slot {
-        back.room = greenhouse.art.draw_room(l, light, greenhouse.folder_name(a.folder), font)
+        back.room = if a.floating { greenhouse.art.draw_ledge(l, light) } else { greenhouse.art.draw_room(l, light, greenhouse.folder_name(a.folder), font) }
         back.l = l
         back.slot = slot
     }
     let c = back.room.clone()
+    if a.floating { draw_cross(mut c, l) }
     if a.repos.is_empty() {
         let words = if a.loaded { "No git projects in this folder" } else { "Reading projects.." }
         greenhouse.art.draw_tag(mut c, l.w / 2, l.h / 2, words, light, font, false)

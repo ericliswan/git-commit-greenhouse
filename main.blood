@@ -20,18 +20,22 @@ priv fn run(args: Vec<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, 
         "--list" => list(args.get_cloned(1) ?? ".")?
         "--picture" if args.len() > 1 => picture(args[1], args.get_cloned(2) ?? ".", args.get_cloned(3))?
         "--species" if args.len() > 1 => greenhouse.art.species_sheet().save(args[1], 2)?
-        f if !f.starts_with("-") => {
-            let folder = std.path.resolve(f)?
-            // a wrong folder should say so now, not open an empty greenhouse
-            let _ = std.sys.Fs.list(folder)?
-            if !greenhouse.window.open(folder) { std.sys.Stdio.eprintln("Couldn't open a window.") }
-        }
+        "--float" => open(args.get_cloned(1) ?? ".", true)?
+        f if !f.starts_with("-") => open(f, false)?
         _ => std.sys.Stdio.write_out(HELP)?
     }
 }
 
+priv fn open(place: str, floating: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, ui.WindowHost } fails { std.sys.IoError } {
+    let folder = std.path.resolve(place)?
+    // a wrong folder should say so now, not open an empty greenhouse
+    let _ = std.sys.Fs.list(folder)?
+    if !greenhouse.window.open(folder, floating) { std.sys.Stdio.eprintln("Couldn't open a window.") }
+}
+
 priv const HELP: str = """
 greenhouse [folder]                          open the greenhouse for a folder of projects
+greenhouse --float [folder]                  just a shelf, floating on top of everything else
 greenhouse --list [folder]                   write the projects out as text
 greenhouse --picture out.png [folder] [hour] save a picture, hour is 0 to 24
 greenhouse --species out.png                 save a sheet of every plant

@@ -6,6 +6,8 @@ pub struct App {
     pub repos: Vec<greenhouse.repo.Repo>
     /// False until the first read is done.
     pub loaded: bool
+    /// One shelf on the desktop instead of a whole room in a window.
+    pub floating: bool
     /// Milliseconds since the window opened, all the animations run off this.
     pub clock: i64
     /// Seconds since 1970, for how old a commit is.
@@ -23,6 +25,8 @@ pub struct App {
     pub basket: u64
     /// A folder somebody asked to open. The main loop opens it and clears this.
     pub to_open: Option<str>
+    /// Somebody pressed the cross on the floating shelf.
+    pub done: bool
 }
 
 @derive(Copy, Eq, Show) pub enum Msg {
@@ -35,6 +39,10 @@ pub struct App {
     Page { by: i64 }
     Open
     Close
+    /// The floating shelf being pulled along, in points from where it was grabbed.
+    Pull { x: i64, y: i64 }
+    /// Let go of the floating shelf, at a spot on the picture.
+    Drop { x: i64, y: i64 }
 }
 
 pub fn App.new(folder: str) -> App {
@@ -42,6 +50,7 @@ pub fn App.new(folder: str) -> App {
         folder: folder.clone()
         repos: []
         loaded: false
+        floating: false
         clock: 0
         now: 0
         hour: 12.0
@@ -53,11 +62,13 @@ pub fn App.new(folder: str) -> App {
         moments: []
         basket: 0
         to_open: .None
+        done: false
     }
 }
 
 pub fn App.layout(a: App) -> greenhouse.art.Layout {
-    greenhouse.art.Layout.fit(a.wide, a.high, a.repos.len().to_i64(), a.scale)
+    let count = a.repos.len().to_i64()
+    if a.floating { greenhouse.art.Layout.shelf(count, a.scale) } else { greenhouse.art.Layout.fit(a.wide, a.high, count, a.scale) }
 }
 
 /// A new window size, in real pixels. Whatever was picked stays on screen.
@@ -129,6 +140,8 @@ pub fn App.picked_place(a: App) -> Option<i64> {
 pub fn update(mut a: App, msg: Msg) {
     match msg {
         .Beat => {}
+        // only the window can move, so its handled there
+        .Pull { .. } | .Drop { .. } => {}
         .Click { x, y } => click(mut a, x, y)
         .Step { by } => step(mut a, by)
         .Row { by } => step(mut a, by * a.layout().cols)
@@ -148,6 +161,10 @@ priv fn click(mut a: App, x: i64, y: i64) {
     if l.pages > 1 {
         let pager = pager_box(l)
         if pager.has(x, y) { return turn(mut a, if x < pager.x + pager.w / 2 { -1 } else { 1 }) }
+    }
+    if a.floating && cross_box(l).has(x, y) {
+        a.done = true
+        return
     }
     let was = a.picked_place()
     a.picked = .None

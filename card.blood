@@ -118,6 +118,18 @@ pub fn Card.draw(card: Card, mut c: greenhouse.art.Canvas, r: greenhouse.repo.Re
 /// The page arrows, on the floor at the right.
 pub fn pager_box(l: greenhouse.art.Layout) -> Area { Area { x: l.w - 52, y: l.h - 20, w: 46, h: 13 } }
 
+/// The cross that closes the floating shelf, on the end of the board.
+pub fn cross_box(l: greenhouse.art.Layout) -> Area { Area { x: l.w - 11, y: l.shelf_y(0), w: 11, h: 11 } }
+
+pub fn draw_cross(mut c: greenhouse.art.Canvas, l: greenhouse.art.Layout) {
+    let b = cross_box(l)
+    c.box(b.x + 2, b.y + 2, 7, 7, INK)
+    for i in 0i64..5 {
+        c.dot(b.x + 3 + i, b.y + 3 + i, PAPER)
+        c.dot(b.x + 7 - i, b.y + 3 + i, PAPER)
+    }
+}
+
 pub fn draw_pager(mut c: greenhouse.art.Canvas, l: greenhouse.art.Layout, page: i64, font: greenhouse.art.Font) {
     let b = pager_box(l)
     c.box(b.x - 1, b.y - 1, b.w + 2, b.h + 2, INK)
