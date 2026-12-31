@@ -1,0 +1,139 @@
+namespace greenhouse.art
+
+/// A small picture. Colours are 0xRRGGBB, and a pixel nobody has drawn on is see through.
+pub struct Canvas {
+    pub w: i64
+    pub h: i64
+    // alpha in the top byte, 0 is empty
+    priv px: Vec<u32>
+}
+
+priv const SOLID: u32 = 0xff000000
+
+pub fn Canvas.new(w: i64, h: i64) -> Canvas {
+    Canvas { w, h, px: Vec.filled((w * h).to_u64(), 0) }
+}
+
+/// Puts a dot at x, y. Dots off the edge are left out, so drawing never has to check.
+pub fn Canvas.dot(mut c: Canvas, x: i64, y: i64, ink: u32) {
+    if x < 0 || y < 0 || x >= c.w || y >= c.h { return }
+    c.px[(y * c.w + x).to_u64()] = ink | SOLID
+}
+
+/// The colour at x, y, or `.None` when its empty or off the edge.
+pub fn Canvas.at(c: Canvas, x: i64, y: i64) -> Option<u32> {
+    if x < 0 || y < 0 || x >= c.w || y >= c.h { return .None }
+    let p = c.px[(y * c.w + x).to_u64()]
+    if p == 0 { .None } else { .Some(p & 0xffffff) }
+}
+
+/// Tints a dot thats already there. 0 does nothing and 100 covers it.
+pub fn Canvas.tint(mut c: Canvas, x: i64, y: i64, ink: u32, amount: i64) {
+    if c.at(x, y) is .Some(was) { c.dot(x, y, blend(was, ink, amount)) }
+}
+
+pub fn Canvas.box(mut c: Canvas, x: i64, y: i64, w: i64, h: i64, ink: u32) {
+    for j in y..y + h {
+        for i in x..x + w { c.dot(i, j, ink) }
+    }
+}
+
+pub fn Canvas.tint_box(mut c: Canvas, x: i64, y: i64, w: i64, h: i64, ink: u32, amount: i64) {
+    for j in y..y + h {
+        for i in x..x + w { c.tint(i, j, ink, amount) }
+    }
+}
+
+pub fn Canvas.line(mut c: Canvas, x0: i64, y0: i64, x1: i64, y1: i64, ink: u32) {
+    let steps = std.num.max((x1 - x0).abs(), (y1 - y0).abs())
+    if steps == 0 { return c.dot(x0, y0, ink) }
+    for i in 0..=steps { c.dot(x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps, ink) }
+}
+
+pub fn Canvas.oval(mut c: Canvas, cx: i64, cy: i64, rx: i64, ry: i64, ink: u32) {
+    for j in -ry..=ry {
+        for i in -rx..=rx {
+            // the extra bit rounds off the lonely dot at each end
+            if i * i * ry * ry + j * j * rx * rx <= rx * rx * ry * ry - 1 { c.dot(cx + i, cy + j, ink) }
+        }
+    }
+}
+
+/// Draws a little picture made of text. Digits pick from `inks`, counting from 1, and anything else is empty.
+pub fn Canvas.stamp(mut c: Canvas, x: i64, y: i64, rows: [str], inks: [u32]) {
+    let j = y
+    for row in rows {
+        for i in 0..row.len() {
+            let d = row.byte(i)
+            if d >= '1' && d <= '9' { c.dot(x + i.to_i64(), j, inks[(d - '1').to_u64()]) }
+        }
+        j += 1
+    }
+}
+
+pub fn Canvas.paste(mut c: Canvas, from: Canvas, x: i64, y: i64) {
+    for j in std.num.max(0, -y)..std.num.min(from.h, c.h - y) {
+        for i in std.num.max(0, -x)..std.num.min(from.w, c.w - x) {
+            let p = from.px[(j * from.w + i).to_u64()]
+            if p != 0 { c.px[((y + j) * c.w + x + i).to_u64()] = p }
+        }
+    }
+}
+
+/// Draws a line around everything thats been drawn so far.
+pub fn Canvas.outline(mut c: Canvas, ink: u32) {
+    let edge: Vec<u64> = []
+    for y in 0..c.h {
+        for x in 0..c.w {
+            if c.at(x, y).is_some() { continue }
+            if c.at(x - 1, y).is_some() || c.at(x + 1, y).is_some() || c.at(x, y - 1).is_some() || c.at(x, y + 1).is_some() {
+                edge.push((y * c.w + x).to_u64())
+            }
+        }
+    }
+    for i in edge { c.px[i] = ink | SOLID }
+}
+
+/// Changes every colour thats been drawn.
+pub fn Canvas.recolour(mut c: Canvas, change: fn(u32) -> u32) {
+    for i in 0..c.px.len() {
+        if c.px[i] != 0 { c.px[i] = change(c.px[i] & 0xffffff) | SOLID }
+    }
+}
+
+/// Red, green, blue and alpha bytes, with every dot blown up to a `scale` by `scale` square.
+pub fn Canvas.to_rgba(c: Canvas, scale: i64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity((c.w * c.h * scale * scale * 4).to_u64())
+    for y in 0..c.h {
+        for _ in 0..scale {
+            for x in 0..c.w {
+                let p = c.px[(y * c.w + x).to_u64()]
+                for _ in 0..scale {
+                    out.push((p >> 16).to_u8())
+                    out.push((p >> 8).to_u8())
+                    out.push(p.to_u8())
+                    out.push((p >> 24).to_u8())
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Moves a colour towards another. 0 is all `a`, 100 is all `b`.
+pub fn blend(a: u32, b: u32, amount: i64) -> u32 {
+    let out: u32 = 0
+    for shift in [16u32, 8, 0] {
+        let from = ((a >> shift) & 255).to_i64()
+        let to = ((b >> shift) & 255).to_i64()
+        out |= (from + (to - from) * std.num.clamp(amount, 0, 100) / 100).to_u32() << shift
+    }
+    out
+}
+
+/// A steady random number for a spot, so noise stays put from one frame to the next.
+pub fn speckle(x: i64, y: i64, seed: u64) -> u64 {
+    let h = seed ^ std.u64.wrapping_mul(x.to_u64(), 0x9e3779b97f4a7c15) ^ std.u64.wrapping_mul(y.to_u64(), 0xc2b2ae3d27d4eb4f)
+    h = std.u64.wrapping_mul(h ^ (h >> 31), 0xbf58476d1ce4e5b9)
+    h ^ (h >> 29)
+}
