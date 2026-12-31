@@ -116,11 +116,7 @@ fn draw_weeds(mut c: Canvas, p: greenhouse.plant.Plant, breeze: f64) {
 /// Fruit hangs off the leaves until its pushed.
 fn draw_fruit(mut c: Canvas, p: greenhouse.plant.Plant, spots: Vec<(i64, i64)>) {
     if spots.is_empty() { return }
-    // red fruit gets lost on red plants
-    let golden = match p.language {
-        .Blood | .Ruby | .Swift => true
-        _ => false
-    }
+    let golden = golden_fruit(p.language)
     let used: Vec<(i64, i64)> = []
     let i: u64 = 0
     while used.len() < p.fruit && i < 80 {
@@ -133,6 +129,14 @@ fn draw_fruit(mut c: Canvas, p: greenhouse.plant.Plant, spots: Vec<(i64, i64)>) 
         if used.any({ u => (u.0 - x).abs() < 6 && (u.1 - y).abs() < 6 }) { continue }
         berry(mut c, x, y, golden)
         used.push((x, y))
+    }
+}
+
+/// Some plants grow yellow fruit, because red gets lost on red plants.
+pub fn golden_fruit(language: greenhouse.repo.Language) -> bool {
+    match language {
+        .Blood | .Ruby | .Swift => true
+        _ => false
     }
 }
 

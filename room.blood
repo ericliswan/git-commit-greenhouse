@@ -327,6 +327,16 @@ fn draw_basket(mut c: Canvas, x: i64, y: i64) {
     ], [0x8f5a3a, 0xc98d4f, 0xe9bd7c])
 }
 
+/// Just the woven part, so berries can sit behind it.
+pub fn draw_basket_front(mut c: Canvas, x: i64, y: i64) {
+    let whole = Canvas.new(28, 20)
+    draw_basket(mut whole, 13, 6)
+    whole.outline(INK)
+    for j in 6i64..20 {
+        for i in 0i64..28 { if whole.at(i, j) is .Some(ink) { c.dot(x - 13 + i, y - 6 + j, ink) } }
+    }
+}
+
 fn draw_cat(mut c: Canvas, x: i64, y: i64) {
     c.stamp(x - 13, y - 1, [
         ".....1...1..............."

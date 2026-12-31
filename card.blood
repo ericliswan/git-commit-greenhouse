@@ -62,7 +62,7 @@ pub fn mood(p: greenhouse.plant.Plant) -> str {
 /// What still needs doing, or "" when theres nothing.
 pub fn chores(r: greenhouse.repo.Repo) -> str {
     let parts: Vec<str> = []
-    if r.changed > 0 { parts.push(if r.changed == 1 { "1 file to commit" } else { "${r.changed} files to commit" }) }
+    if r.changed > 0 { parts.push("${r.changed} to commit") }
     let fruit = r.unpushed ?? 0
     if fruit > 0 { parts.push("$fruit to push") }
     std.text.join(parts, ", ")
