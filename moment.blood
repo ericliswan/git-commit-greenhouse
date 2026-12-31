@@ -1,0 +1,47 @@
+namespace greenhouse.window
+
+@derive(Copy, Eq, Show) pub enum MomentKind {
+    /// Somebody committed.
+    Watered
+    /// Somebody pushed, this many berries go in the basket.
+    Picked(u64)
+    /// The last uncommitted change is gone.
+    Weeded
+}
+
+/// Something that just happened to a project and gets a little animation.
+@derive(Eq, Show) pub struct Moment {
+    pub path: str
+    pub kind: MomentKind
+    /// On the apps clock.
+    pub start: i64
+}
+
+// berries leave one after the other
+pub const BERRY_GAP: i64 = 140
+pub const BERRY_FLIGHT: i64 = 1000
+
+/// How long it plays for, in milliseconds.
+pub fn Moment.lasts(m: Moment) -> i64 {
+    match m.kind {
+        .Watered => 2600
+        .Picked(berries) => BERRY_FLIGHT + BERRY_GAP * berries.to_i64()
+        .Weeded => 800
+    }
+}
+
+/// Works out what happened to a project between two reads.
+pub fn moments_between(before: greenhouse.repo.Repo, after: greenhouse.repo.Repo, clock: i64) -> Vec<Moment> {
+    let out: Vec<Moment> = []
+    if after.commits > before.commits { out.push(Moment { path: after.path.clone(), kind: .Watered, start: clock }) }
+    if before.changed > 0 && after.changed == 0 { out.push(Moment { path: after.path.clone(), kind: .Weeded, start: clock }) }
+    // fewer commits than before means somebody undid some, thats not a push
+    let had = before.unpushed ?? 0
+    let has = after.unpushed ?? 0
+    if had > has && after.commits >= before.commits {
+        // same limit as the plant, so what flies off is what was hanging there
+        let berries = std.num.min(had, greenhouse.plant.MOST_FRUIT) - std.num.min(has, greenhouse.plant.MOST_FRUIT)
+        out.push(Moment { path: after.path.clone(), kind: .Picked(std.num.max(berries, 1)), start: clock })
+    }
+    out
+}

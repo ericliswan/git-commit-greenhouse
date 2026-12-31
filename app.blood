@@ -1,0 +1,157 @@
+namespace greenhouse.window
+
+/// Everything the window knows. Drawing only reads this, and nothing in here touches git or the disk.
+pub struct App {
+    pub folder: str
+    pub repos: Vec<greenhouse.repo.Repo>
+    /// False until the first read is done.
+    pub loaded: bool
+    /// Milliseconds since the window opened, all the animations run off this.
+    pub clock: i64
+    /// Seconds since 1970, for how old a commit is.
+    pub now: i64
+    pub hour: f64
+    /// The size of the window in real pixels, and how many of those make a point.
+    pub wide: i64
+    pub high: i64
+    pub scale: i64
+    pub page: i64
+    /// The path of the plant thats picked, because its place can change.
+    pub picked: Option<str>
+    pub moments: Vec<Moment>
+    /// How many berries have landed in the basket since the window opened.
+    pub basket: u64
+    /// A folder somebody asked to open. The main loop opens it and clears this.
+    pub to_open: Option<str>
+}
+
+@derive(Copy, Eq, Show) pub enum Msg {
+    Beat
+    /// Somewhere on the picture, in art pixels.
+    Click { x: i64, y: i64 }
+    /// Arrow keys, `by` places along.
+    Step { by: i64 }
+    Row { by: i64 }
+    Page { by: i64 }
+    Open
+    Close
+}
+
+pub fn App.new(folder: str) -> App {
+    App {
+        folder: folder.clone()
+        repos: []
+        loaded: false
+        clock: 0
+        now: 0
+        hour: 12.0
+        wide: 2320
+        high: 1600
+        scale: 2
+        page: 0
+        picked: .None
+        moments: []
+        basket: 0
+        to_open: .None
+    }
+}
+
+pub fn App.layout(a: App) -> greenhouse.art.Layout {
+    greenhouse.art.Layout.fit(a.wide, a.high, a.repos.len().to_i64(), a.scale)
+}
+
+/// Takes in a fresh read. Plants keep their places while the window is open, new ones go on the end.
+pub fn App.take(mut a: App, fresh: [greenhouse.repo.Repo]) {
+    let next: Vec<greenhouse.repo.Repo> = []
+    for old in a.repos {
+        if find(fresh, old.path) is .Some(i) {
+            for m in moments_between(old, fresh[i], a.clock) { a.moments.push(m.clone()) }
+            next.push(fresh[i].clone())
+        }
+    }
+    for r in fresh { if find(a.repos, r.path).is_none() { next.push(r.clone()) } }
+    a.repos = next
+    a.loaded = true
+    if a.picked is .Some(path) { if find(a.repos, path).is_none() { a.picked = .None } }
+    a.page = std.num.clamp(a.page, 0, a.layout().pages - 1)
+}
+
+/// Moves time along and puts away the moments that are over.
+pub fn App.tick(mut a: App, clock: i64) {
+    a.clock = clock
+    let left: Vec<Moment> = []
+    for m in a.moments {
+        if clock < m.start + m.lasts() { left.push(m.clone()) } else if m.kind is .Picked(berries) { a.basket += berries }
+    }
+    a.moments = left
+}
+
+pub fn App.busy(a: App) -> bool { !a.moments.is_empty() }
+
+pub fn App.picked_index(a: App) -> Option<i64> {
+    let .Some(path) = a.picked else { return .None }
+    let .Some(i) = find(a.repos, path) else { return .None }
+    .Some(i.to_i64())
+}
+
+/// Where the picked plant is standing, or `.None` when its on another page.
+pub fn App.picked_place(a: App) -> Option<i64> {
+    let .Some(i) = a.picked_index() else { return .None }
+    let each = a.layout().per_page()
+    if i / each == a.page { .Some(i % each) } else { .None }
+}
+
+pub fn update(mut a: App, msg: Msg) {
+    match msg {
+        .Beat => {}
+        .Click { x, y } => click(mut a, x, y)
+        .Step { by } => step(mut a, by)
+        .Row { by } => step(mut a, by * a.layout().cols)
+        .Page { by } => turn(mut a, by)
+        .Open => a.to_open = a.picked.clone()
+        .Close => a.picked = .None
+    }
+}
+
+priv fn click(mut a: App, x: i64, y: i64) {
+    let l = a.layout()
+    if a.picked_place() is .Some(place) {
+        let card = Card.beside(l, place)
+        if card.button().has(x, y) { return update(mut a, .Open) }
+        if card.box.has(x, y) { return }
+    }
+    if l.pages > 1 {
+        let pager = pager_box(l)
+        if pager.has(x, y) { return turn(mut a, if x < pager.x + pager.w / 2 { -1 } else { 1 }) }
+    }
+    let was = a.picked_place()
+    a.picked = .None
+    let .Some(place) = l.place_at(x, y) else { return }
+    let i = (a.page * l.per_page() + place).to_u64()
+    // clicking the same plant again puts its card away
+    if i < a.repos.len() && was != .Some(place) { a.picked = .Some(a.repos[i].path.clone()) }
+}
+
+priv fn step(mut a: App, by: i64) {
+    if a.repos.is_empty() { return }
+    let each = a.layout().per_page()
+    let last = a.repos.len().to_i64() - 1
+    let i = match a.picked_index() {
+        .Some(i) => if i + by < 0 || i + by > last { i } else { i + by }
+        // the first press just picks something
+        .None => std.num.min(a.page * each, last)
+    }
+    a.picked = .Some(a.repos[i.to_u64()].path.clone())
+    a.page = i / each
+}
+
+priv fn turn(mut a: App, by: i64) {
+    let page = std.num.clamp(a.page + by, 0, a.layout().pages - 1)
+    if page != a.page { a.picked = .None }
+    a.page = page
+}
+
+priv fn find(repos: [greenhouse.repo.Repo], path: str) -> Option<u64> {
+    for i in 0..repos.len() { if repos[i].path == path { return .Some(i) } }
+    .None
+}

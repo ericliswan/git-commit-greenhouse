@@ -1,0 +1,130 @@
+namespace greenhouse.window
+
+const INK: u32 = greenhouse.art.INK
+const PAPER: u32 = 0xfbf0d6
+const PAPER_EDGE: u32 = 0xdcc7a4
+const WORDS: u32 = 0x4a2c44
+const QUIET: u32 = 0x8a6a72
+
+/// A rectangle in art pixels.
+@derive(Copy, Eq, Show) pub struct Area {
+    pub x: i64
+    pub y: i64
+    pub w: i64
+    pub h: i64
+}
+
+pub fn Area.has(r: Area, x: i64, y: i64) -> bool { x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h }
+
+/// The card that shows up next to a plant when you click it.
+@derive(Copy, Eq, Show) pub struct Card {
+    pub box: Area
+    /// True when the plant is to the left of the card.
+    pub points_left: bool
+    /// The middle of the plant, for the little arrow.
+    pub plant_y: i64
+}
+
+const CARD_W: i64 = 124
+const CARD_H: i64 = 96
+// clear of most leaves
+const BESIDE: i64 = 20
+
+/// Puts the card on whichever side of the plant has room.
+pub fn Card.beside(l: greenhouse.art.Layout, place: i64) -> Card {
+    let x = l.pot_x(place)
+    let plant_y = l.shelf_y(place / l.cols) - 34
+    let points_left = x + BESIDE + CARD_W + 4 <= l.w
+    let left = if points_left { x + BESIDE } else { x - BESIDE - CARD_W }
+    Card {
+        box: Area {
+            x: std.num.clamp(left, 4, std.num.max(l.w - CARD_W - 4, 4))
+            y: std.num.clamp(plant_y - CARD_H / 2, 4, std.num.max(l.h - CARD_H - 4, 4))
+            w: CARD_W
+            h: CARD_H
+        }
+        points_left
+        plant_y
+    }
+}
+
+pub fn Card.button(c: Card) -> Area { Area { x: c.box.x + 7, y: c.box.y + c.box.h - 20, w: 64, h: 14 } }
+
+/// One word for how a plant is doing.
+pub fn mood(p: greenhouse.plant.Plant) -> str {
+    if p.stage == .Seed { return "just a seed" }
+    if p.asleep { return "sleeping" }
+    if p.droop > 0 { return "thirsty" }
+    if p.flowers > 0 { return "in flower" }
+    "growing"
+}
+
+/// What still needs doing, or "" when theres nothing.
+pub fn chores(r: greenhouse.repo.Repo) -> str {
+    let parts: Vec<str> = []
+    if r.changed > 0 { parts.push(if r.changed == 1 { "1 file to commit" } else { "${r.changed} files to commit" }) }
+    let fruit = r.unpushed ?? 0
+    if fruit > 0 { parts.push("$fruit to push") }
+    std.text.join(parts, ", ")
+}
+
+pub fn Card.draw(card: Card, mut c: greenhouse.art.Canvas, r: greenhouse.repo.Repo, now: i64, font: greenhouse.art.Font) {
+    let b = card.box
+    let paper = greenhouse.art.Canvas.new(c.w, c.h)
+    paper.box(b.x + 1, b.y, b.w - 2, b.h, PAPER)
+    paper.box(b.x, b.y + 1, b.w, b.h - 2, PAPER)
+    paper.box(b.x + 1, b.y + b.h - 2, b.w - 2, 2, PAPER_EDGE)
+    let tip = std.num.clamp(card.plant_y, b.y + 8, b.y + b.h - 10)
+    for k in 0i64..5 {
+        let x = if card.points_left { b.x - 1 - k } else { b.x + b.w + k }
+        paper.box(x, tip - 4 + k, 1, 9 - k * 2, PAPER)
+    }
+    paper.outline(INK)
+    c.tint_box(b.x + 1, b.y + b.h + 1, b.w, 2, INK, 35)
+    c.paste(paper, 0, 0)
+
+    let x = b.x + 7
+    let room = b.w - 14
+    font.draw(mut c, x, b.y + 6, font.fit(r.name, room), INK)
+    let plant = greenhouse.plant.Plant.of(r, now)
+    font.draw(mut c, x, b.y + 16, font.fit("${r.language.label()}, ${mood(plant)}", room), QUIET)
+    for i in 0..room / 3 { c.dot(x + i * 3, b.y + 27, PAPER_EDGE) }
+
+    match r.last {
+        .Some(commit) => {
+            let y = b.y + 32
+            for line in font.wrap(commit.subject, room, 2) {
+                font.draw(mut c, x, y, line, WORDS)
+                y += 9
+            }
+            let many = if r.commits == 1 { "1 commit" } else { "${r.commits} commits" }
+            font.draw(mut c, x, y + 2, font.fit("${greenhouse.ago(now - commit.when)}, $many", room), QUIET)
+        }
+        .None => font.draw(mut c, x, b.y + 32, "No commits yet", WORDS)
+    }
+
+    font.draw(mut c, x, b.y + 63, font.fit(chores(r), room), 0xb0506a)
+
+    let k = card.button()
+    c.box(k.x - 1, k.y, k.w + 2, k.h, INK)
+    c.box(k.x, k.y - 1, k.w, k.h + 2, INK)
+    c.box(k.x, k.y, k.w, k.h, 0x5fa35a)
+    c.box(k.x, k.y, k.w, 1, 0xa6d67c)
+    c.box(k.x, k.y + k.h - 2, k.w, 2, 0x3c7a4e)
+    let label = "Open folder"
+    font.draw(mut c, k.x + (k.w - font.width(label)) / 2, k.y + 3, label, 0xffffff)
+}
+
+/// The page arrows, on the floor at the right.
+pub fn pager_box(l: greenhouse.art.Layout) -> Area { Area { x: l.w - 52, y: l.h - 20, w: 46, h: 13 } }
+
+pub fn draw_pager(mut c: greenhouse.art.Canvas, l: greenhouse.art.Layout, page: i64, font: greenhouse.art.Font) {
+    let b = pager_box(l)
+    c.box(b.x - 1, b.y - 1, b.w + 2, b.h + 2, INK)
+    c.box(b.x, b.y, b.w, b.h, PAPER)
+    c.box(b.x, b.y + b.h - 2, b.w, 2, PAPER_EDGE)
+    let text = "${page + 1} of ${l.pages}"
+    font.draw(mut c, b.x + (b.w - font.width(text)) / 2, b.y + 2, text, WORDS)
+    font.draw(mut c, b.x + 3, b.y + 2, "<", if page > 0 { WORDS } else { PAPER_EDGE })
+    font.draw(mut c, b.x + b.w - 6, b.y + 2, ">", if page + 1 < l.pages { WORDS } else { PAPER_EDGE })
+}

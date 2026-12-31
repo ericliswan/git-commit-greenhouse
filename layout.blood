@@ -18,6 +18,8 @@ pub const BOARD: i64 = 11
 const CELL: i64 = 56
 const ROW: i64 = 90
 const SIDE: i64 = 8
+// a card has to fit on one side or the other of any plant
+const ROOMY: i64 = 296
 
 /// Fits `count` plants into a window that is `wide` by `high` real pixels. Plants are drawn as big as they can be
 /// while they all still fit, and get split into pages when even the smallest size is too big.
@@ -29,7 +31,7 @@ pub fn Layout.fit(wide: i64, high: i64, count: i64, scale: i64) -> Layout {
         let h = (high + zoom - 1) / zoom
         let cols = std.num.max((w - SIDE * 2) / CELL, 1)
         let rows = std.num.max((h - BEAM - FLOOR) / ROW, 1)
-        if cols * rows >= count || zoom <= scale * 2 {
+        if (cols * rows >= count && w >= ROOMY) || zoom <= scale * 2 {
             let pages = std.num.max((count + cols * rows - 1) / (cols * rows), 1)
             if pages == 1 {
                 // share them out evenly, 6 6 5 looks better than 7 7 3

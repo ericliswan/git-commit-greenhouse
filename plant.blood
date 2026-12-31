@@ -29,7 +29,7 @@ priv const SLEEP_DAYS: i64 = 56
 // more than this just turns into a smudge
 priv const MOST_FLOWERS: u64 = 7
 priv const MOST_WEEDS: u64 = 6
-priv const MOST_FRUIT: u64 = 8
+pub const MOST_FRUIT: u64 = 8
 
 pub fn Plant.of(repo: greenhouse.repo.Repo, now: i64) -> Plant {
     let age = match repo.last {
