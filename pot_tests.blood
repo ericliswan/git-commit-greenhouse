@@ -1,0 +1,75 @@
+namespace greenhouse.art
+
+fn try_plant(language: greenhouse.repo.Language, commits: u64, days: i64) -> greenhouse.plant.Plant {
+    greenhouse.plant.Plant.of(greenhouse.repo.Repo {
+        name: "try"
+        path: ""
+        language
+        commits
+        recent: 3
+        last: .Some(greenhouse.repo.Commit { id: "", when: -days * 86400, subject: "" })
+        changed: 0
+        unpushed: .Some(0)
+    }, 0)
+}
+
+const EVERY: [greenhouse.repo.Language; 16] = [.Blood, .CFamily, .CSharp, .Go, .Godot, .Java, .JavaScript, .Php, .Python, .Ruby, .Rust, .Shell, .Swift, .TypeScript, .Web, .Other]
+
+fn filled(c: Canvas) -> u64 {
+    let n: u64 = 0
+    for y in 0..c.h {
+        for x in 0..c.w {
+            if c.at(x, y).is_some() { n += 1 }
+        }
+    }
+    n
+}
+
+fn top(c: Canvas) -> i64 {
+    for y in 0..c.h {
+        for x in 0..c.w {
+            if c.at(x, y).is_some() { return y }
+        }
+    }
+    c.h
+}
+
+test "every species draws bigger as it gets more commits" {
+    for kind in EVERY {
+        let small = filled(draw_plant(try_plant(kind, 10, 1), 0.0))
+        let big = filled(draw_plant(try_plant(kind, 200, 1), 0.0))
+        assert small > 300
+        assert big > small
+    }
+}
+
+test "every species stays off the edges of its picture" {
+    for kind in EVERY {
+        for days in [1i64, 30, 90] {
+            let c = draw_plant(try_plant(kind, 200, days), 1.0)
+            for y in 0..c.h {
+                assert c.at(0, y).is_none()
+                assert c.at(c.w - 1, y).is_none()
+            }
+            assert top(c) > 0
+        }
+    }
+}
+
+test "the same project always looks the same" {
+    let p = try_plant(.Rust, 90, 1)
+    assert draw_plant(p, 0.5).to_rgba(1) == draw_plant(p, 0.5).to_rgba(1)
+}
+
+test "thirsty plants hang lower" {
+    for kind in EVERY {
+        assert top(draw_plant(try_plant(kind, 200, 34), 0.0)) > top(draw_plant(try_plant(kind, 200, 1), 0.0))
+    }
+}
+
+test "every pot stands on the bottom row" {
+    for commits in [0u64, 3, 20, 60, 200] {
+        let c = draw_plant(try_plant(.Go, commits, 1), 0.0)
+        assert c.at(SOIL_X, c.h - 1).is_some()
+    }
+}

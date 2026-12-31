@@ -1,0 +1,186 @@
+namespace greenhouse.art
+
+/// The dark plum line around everything. Black looks too harsh next to the greens.
+pub const INK: u32 = 0x3a2140
+
+const CLAY: Ramp = Ramp { dark: 0x7a3b3a, shade: 0xa34e3d, mid: 0xcc6f4a, light: 0xe79a65, shine: 0xf9cd97 }
+const CREAM: Ramp = Ramp { dark: 0x8f7470, shade: 0xb99d8c, mid: 0xdcc7ab, light: 0xf1e4ca, shine: 0xfffaea }
+const DELFT: Ramp = Ramp { dark: 0x34406f, shade: 0x456396, mid: 0x5f89bb, light: 0x8cb6d8, shine: 0xc9e2ef }
+const PINK: Ramp = Ramp { dark: 0x8b4863, shade: 0xb8667f, mid: 0xdc8f9c, light: 0xf3b8b6, shine: 0xffe0d6 }
+const LILAC: Ramp = Ramp { dark: 0x4c3b74, shade: 0x6b569a, mid: 0x8f7ac0, light: 0xb5a4db, shine: 0xdfd3f3 }
+const TEAL: Ramp = Ramp { dark: 0x24505a, shade: 0x357777, mid: 0x539f93, light: 0x87c7b0, shine: 0xc8e8d2 }
+const HONEY: Ramp = Ramp { dark: 0x8a5230, shade: 0xb97a35, mid: 0xe0a645, light: 0xf5cd6c, shine: 0xfff0b0 }
+
+const POT_RIM: i64 = 4
+
+fn pot_ramp(seed: u64) -> Ramp {
+    // terracotta most of the time, a shelf of only fancy pots looks like a shop
+    match (seed >> 8) % 12 {
+        0 | 1 | 2 | 3 | 4 => CLAY
+        5 | 6 => CREAM
+        7 => DELFT
+        8 => PINK
+        9 => LILAC
+        10 => TEAL
+        _ => HONEY
+    }
+}
+
+/// How wide and tall the pot is. Bigger plants get repotted.
+fn pot_size(p: greenhouse.plant.Plant) -> (i64, i64) {
+    match p.stage {
+        .Seed | .Sprout => (18, 13)
+        .Leafy => (21, 15)
+        .Grown => (25, 18)
+        .Big => (29, 20)
+    }
+}
+
+// how much narrower the pot is at this height, 0 at the top and 1 at the bottom
+fn pot_taper(shape: u64, t: f64, wide: f64) -> f64 {
+    match shape {
+        // the classic one
+        0 | 1 => wide * (1.0 - 0.28 * t)
+        // round bowl
+        2 => wide * (0.94 + 0.1 * std.f64.sin(t * DOWN)) * (if t > 0.6 { 1.0 - (t - 0.6) * (t - 0.6) * 2.6 } else { 1.0 })
+        // square planter
+        3 => wide * 0.96
+        // tall and thin at the bottom
+        _ => wide * (1.0 - 0.42 * t * t)
+    }
+}
+
+/// Draws the pot with its soil at SOIL_Y.
+fn draw_pot(mut c: Canvas, p: greenhouse.plant.Plant) {
+    let ramp = pot_ramp(p.seed)
+    let (w, h) = pot_size(p)
+    let shape = (p.seed >> 16) % 5
+    let pattern = (p.seed >> 24) % 6
+    let half = w.to_f64() / 2.0
+    for y in 0..h {
+        let rim = y < POT_RIM
+        let t = (y - POT_RIM).to_f64() / (h - POT_RIM).to_f64()
+        let wide = if rim { half } else { pot_taper(shape, t, half - 1.5) }
+        let reach = std.f64.round(wide).to_i64()
+        for x in -reach..reach {
+            let v = (x.to_f64() + 0.5) / wide
+            let level: i64 = if v < -0.82 { 2 } else if v < -0.62 { 3 } else if v < -0.42 { 4 } else if v < -0.1 { 3 } else if v < 0.42 { 2 } else if v < 0.78 { 1 } else { 0 }
+            if shape == 3 { level = if v < -0.8 { 4 } else if v < 0.3 { 3 } else if v < 0.75 { 2 } else { 1 } }
+            // the rim throws a shadow
+            if y == POT_RIM { level -= 2 }
+            if y == h - 1 { level -= 1 }
+            if y == 0 { level += 1 }
+            let ink = ramp.at(level)
+            let paint = !rim && t > 0.2 && t < 0.88
+            let mark = match pattern {
+                0 => paint && t > 0.42 && t < 0.62
+                1 => paint && t > 0.3 && t < 0.72 && (y + (x + 60) % 6 - (if (x + 60) % 6 > 3 { ((x + 60) % 6 - 3) * 2 } else { 0 })) % 5 == 0
+                2 => paint && (y % 4 == 2) && (x + 60 + (y / 4 % 2) * 2) % 4 == 0
+                _ => false
+            }
+            c.dot(SOIL_X + x, SOIL_Y + y, if mark { blend(ink, if ramp.mid == CREAM.mid { CLAY.mid } else { CREAM.light }, 70) } else { ink })
+        }
+    }
+    for x in -(w / 2 - 2)..w / 2 - 2 {
+        c.dot(SOIL_X + x, SOIL_Y, if speckle(x, 1, p.seed) % 4 == 0 { 0x7a5444 } else { 0x553740 })
+    }
+    if pattern == 3 && h > 13 { draw_face(mut c, SOIL_X - 1, SOIL_Y + POT_RIM + (h - POT_RIM) / 2 - 1, p.asleep) }
+}
+
+fn draw_face(mut c: Canvas, x: i64, y: i64, asleep: bool) {
+    if asleep {
+        c.stamp(x - 5, y, ["11.....11", "..........", "4...1...4"], [INK, INK, INK, 0xf08a8a])
+    } else {
+        c.stamp(x - 4, y - 1, [".1.....1.", ".1.....1.", "4..1.1..4", "....1...."], [INK, INK, INK, 0xf08a8a])
+    }
+}
+
+/// Weeds come up around the rim, one clump for each file with changes in it.
+fn draw_weeds(mut c: Canvas, p: greenhouse.plant.Plant, breeze: f64) {
+    let (w, _) = pot_size(p)
+    let places: Vec<i64> = [-9, 8, -3, 4, -6, 1]
+    for i in 0..p.weeds {
+        let x = SOIL_X + places[i] * w / 24
+        let tall = 9 + (speckle(i.to_i64(), 9, p.seed) % 6).to_i64()
+        for blade in -2i64..=2 {
+            let reach = tall - blade.abs() * 3 + (speckle(blade, i.to_i64(), p.seed) % 2).to_i64()
+            for k in 0..=reach {
+                let bend = blade.to_f64() * k.to_f64() * 0.3 + std.f64.sin(breeze + i.to_f64()) * k.to_f64() * 0.1
+                c.dot(x + std.f64.round(bend).to_i64(), SOIL_Y - k + 1, if k > reach - 2 { 0xe4ea74 } else if blade > 0 { 0x8a9a30 } else { 0xb9c644 })
+            }
+        }
+        if i % 3 == 1 { c.stamp(x - 2, SOIL_Y - tall - 3, [".11.", "1121", ".22."], [0xffe45c, 0xf0a93a]) }
+    }
+}
+
+/// Fruit hangs off the leaves until its pushed.
+fn draw_fruit(mut c: Canvas, p: greenhouse.plant.Plant, spots: Vec<(i64, i64)>) {
+    if spots.is_empty() { return }
+    // red fruit gets lost on red plants
+    let golden = match p.language {
+        .Blood | .Ruby | .Swift => true
+        _ => false
+    }
+    let used: Vec<(i64, i64)> = []
+    let i: u64 = 0
+    while used.len() < p.fruit && i < 80 {
+        let (x, y) = spots[speckle(i.to_i64(), 4, p.seed) % spots.len()]
+        // when a spot is taken look a little further out
+        x += (speckle(i.to_i64(), 5, p.seed) % 9).to_i64() - 4
+        y += (speckle(i.to_i64(), 6, p.seed) % 7).to_i64() - 3
+        i += 1
+        y = std.num.clamp(y, 6, SOIL_Y - 7)
+        if used.any({ u => (u.0 - x).abs() < 6 && (u.1 - y).abs() < 6 }) { continue }
+        berry(mut c, x, y, golden)
+        used.push((x, y))
+    }
+}
+
+pub fn berry(mut c: Canvas, x: i64, y: i64, golden: bool) {
+    let rows: Vec<str> = ["..55...", ".66566.", "6123336", "6233346", "6333346", ".63446.", "..666.."]
+    if golden {
+        c.stamp(x - 3, y - 2, rows, [0xffffe0, 0xffe27a, 0xf9bd3c, 0xd5832c, 0x6fae4a, INK])
+    } else {
+        c.stamp(x - 3, y - 2, rows, [0xffe0c2, 0xff8a6a, 0xee4b4a, 0xb42d48, 0x6fae4a, INK])
+    }
+}
+
+/// The whole plant, pot and all. The bottom of the pot is always on the bottom row.
+pub fn draw_plant(p: greenhouse.plant.Plant, breeze: f64) -> Canvas {
+    let s = Sprig.new(p, breeze)
+    match p.stage {
+        .Seed => {}
+        .Sprout => s.seedling()
+        _ => s.draw(p.language)
+    }
+    if p.asleep {
+        s.back.wash(0x8a7480, 52)
+        s.front.wash(0x8a7480, 52)
+    } else {
+        let tired = (p.droop * 45 / 100).to_i64()
+        s.back.wash(0xa8944e, tired)
+        s.front.wash(0xa8944e, tired)
+    }
+    s.back.outline(INK)
+    s.front.outline(INK)
+
+    let pot = Canvas.new(PLANT_W, PLANT_H)
+    draw_pot(mut pot, p)
+    pot.outline(INK)
+    let weeds = Canvas.new(PLANT_W, PLANT_H)
+    draw_weeds(mut weeds, p, breeze)
+    weeds.outline(INK)
+
+    let all = Canvas.new(PLANT_W, PLANT_H)
+    all.paste(s.back, 0, 0)
+    // weeds and leaves go behind the rim, otherwise it looks like they float
+    all.paste(weeds, 0, 0)
+    all.paste(pot, 0, 0)
+    all.paste(s.front, 0, 0)
+    draw_fruit(mut all, p, s.spots)
+
+    let (_, h) = pot_size(p)
+    let out = Canvas.new(PLANT_W, PLANT_H)
+    out.paste(all, 0, PLANT_H - 1 - SOIL_Y - h)
+    out
+}
