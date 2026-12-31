@@ -72,6 +72,8 @@ priv fn show(folder: str, news: std.sync.Channel<Vec<greenhouse.repo.Repo>>, wat
     look_at_clock(mut stage.app)
     while r.next(mut stage, shell, draw, on) {
         if r.window(ui.app.MAIN) is .Some(info) { stage.fit(info) }
+        // before the news, otherwise a new moment starts late by however long the last nap was
+        stage.app.tick(((std.sys.Clock.now() - started) / 1000000).to_i64())
         watched.store(stage.focused, .Relaxed)
         while news.try_recv() is .Ok(repos) {
             stage.app.take(repos)
@@ -84,7 +86,6 @@ priv fn show(folder: str, news: std.sync.Channel<Vec<greenhouse.repo.Repo>>, wat
         if !stage.stale { continue }
         stage.stale = false
         look_at_clock(mut stage.app)
-        stage.app.tick(((std.sys.Clock.now() - started) / 1000000).to_i64())
         let next = stage.app.paint(mut back, font)
         if next.same(shown) && !stage.picture.is_none() { continue }
         shown = next
