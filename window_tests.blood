@@ -1,0 +1,35 @@
+namespace greenhouse.window
+
+test "a window on a sharp screen fits in real pixels" {
+    let s = Stage.new(App.new("/x"))
+    s.stale = false
+    s.fit(ui.WindowInfo { w: 800.0, h: 600.0, scale: 2.0, focused: true })
+    assert(s.app.wide == 1600 && s.app.high == 1200 && s.app.scale == 2)
+    assert(s.stale)
+}
+
+test "a window thats the same size isnt painted again" {
+    let s = Stage.new(App.new("/x"))
+    let info = ui.WindowInfo { w: 800.0, h: 600.0, scale: 1.0, focused: false }
+    s.fit(info)
+    s.stale = false
+    s.fit(info)
+    assert(!s.stale)
+    assert(!s.focused)
+}
+
+test "a window with no size yet is left alone" {
+    let s = Stage.new(App.new("/x"))
+    let was = s.app.wide
+    s.fit(ui.WindowInfo { focused: true })
+    assert(s.app.wide == was)
+}
+
+test "it only hurries while something is happening" {
+    let s = Stage.new(App.new("/x"))
+    let idle = s.beat()
+    s.focused = false
+    assert(s.beat() > idle)
+    s.app.moments.push(Moment { path: "a", kind: .Watered, start: 0 })
+    assert(s.beat() < idle)
+}
