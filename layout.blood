@@ -1,0 +1,59 @@
+namespace greenhouse.art
+
+/// Where everything goes. Sizes are in art pixels, `zoom` is how many screen pixels each one covers.
+@derive(Copy, Eq, Show) pub struct Layout {
+    pub zoom: i64
+    pub w: i64
+    pub h: i64
+    pub cols: i64
+    pub rows: i64
+    /// How many screens of plants there are.
+    pub pages: i64
+}
+
+pub const BEAM: i64 = 12
+pub const FLOOR: i64 = 34
+// the board is this deep, name tags are pinned to the front of it
+pub const BOARD: i64 = 11
+const CELL: i64 = 56
+const ROW: i64 = 90
+const SIDE: i64 = 8
+
+/// Fits `count` plants into a window that is `wide` by `high` real pixels. Plants are drawn as big as they can be
+/// while they all still fit, and get split into pages when even the smallest size is too big.
+pub fn Layout.fit(wide: i64, high: i64, count: i64, scale: i64) -> Layout {
+    let zoom = scale * 4
+    loop {
+        // rounded up so there is never a gap down the edge
+        let w = (wide + zoom - 1) / zoom
+        let h = (high + zoom - 1) / zoom
+        let cols = std.num.max((w - SIDE * 2) / CELL, 1)
+        let rows = std.num.max((h - BEAM - FLOOR) / ROW, 1)
+        if cols * rows >= count || zoom <= scale * 2 {
+            let pages = std.num.max((count + cols * rows - 1) / (cols * rows), 1)
+            if pages == 1 {
+                // share them out evenly, 6 6 5 looks better than 7 7 3
+                rows = std.num.max((count + cols - 1) / cols, 1)
+                cols = std.num.max((count + rows - 1) / rows, 1)
+            }
+            return Layout { zoom, w, h, cols, rows, pages }
+        }
+        zoom -= 1
+    }
+}
+
+pub fn Layout.per_page(l: Layout) -> i64 { l.cols * l.rows }
+
+/// The middle of the pot at this place on the page.
+pub fn Layout.pot_x(l: Layout, i: i64) -> i64 { SIDE + (l.w - SIDE * 2) * ((i % l.cols) * 2 + 1) / (l.cols * 2) }
+
+/// The top of the shelf that a row stands on.
+pub fn Layout.shelf_y(l: Layout, row: i64) -> i64 { BEAM + (l.h - BEAM - FLOOR) * (row + 1) / l.rows - BOARD }
+
+/// Which place a spot is in, or `.None` on the beam and the floor.
+pub fn Layout.place_at(l: Layout, x: i64, y: i64) -> Option<i64> {
+    if x < SIDE || x >= l.w - SIDE || y < BEAM || y >= l.h - FLOOR { return .None }
+    let col = (x - SIDE) * l.cols / (l.w - SIDE * 2)
+    let row = (y - BEAM) * l.rows / (l.h - BEAM - FLOOR)
+    .Some(row * l.cols + col)
+}
