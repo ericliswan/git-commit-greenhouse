@@ -1,0 +1,54 @@
+namespace greenhouse.plant
+
+priv const NOW: i64 = 1800000000
+
+priv fn repo(commits: u64, days_ago: i64) -> greenhouse.repo.Repo {
+    let last = greenhouse.repo.Commit { id: "a", when: NOW - days_ago * DAY, subject: "x" }
+    greenhouse.repo.Repo { name: "pond", path: "/pond", language: .Python, commits, recent: 0, last: .Some(last), changed: 0, unpushed: .None }
+}
+
+test "commits make it bigger, and it never outgrows the shelf" {
+    let was: u64 = 0
+    for n in [1u64, 4, 10, 40, 135, 200] {
+        let size = Plant.of(repo(n, 0), NOW).size
+        assert size > was
+        was = size
+    }
+    assert Plant.of(repo(100000, 0), NOW).size == 100
+}
+
+test "stages" {
+    let stages: Vec<Stage> = []
+    for n in [0u64, 1, 4, 5, 24, 25, 79, 80] { stages.push(stage_of(n)) }
+    assert stages == [.Seed, .Sprout, .Sprout, .Leafy, .Leafy, .Grown, .Grown, .Big]
+}
+
+test "a week off is fine, then it slowly droops, then it sleeps" {
+    assert Plant.of(repo(9, 0), NOW).droop == 0
+    assert Plant.of(repo(9, 7), NOW).droop == 0
+    assert Plant.of(repo(9, 21), NOW).droop == 50
+    assert Plant.of(repo(9, 40), NOW).droop == 100
+    let old = Plant.of(repo(9, 90), NOW)
+    assert old.asleep
+    assert old.droop == 0
+}
+
+test "a commit from the future doesnt break it" {
+    let p = Plant.of(repo(9, -3), NOW)
+    assert p.droop == 0
+    assert !p.asleep
+}
+
+test "weeds, fruit and flowers come from the repo and stop at a handful" {
+    let r = repo(9, 0)
+    r.changed = 2
+    r.unpushed = .Some(3)
+    r.recent = 4
+    let p = Plant.of(r, NOW)
+    assert (p.weeds, p.fruit, p.flowers) == (2, 3, 4)
+    r.changed = 900
+    r.unpushed = .Some(900)
+    r.recent = 900
+    let q = Plant.of(r, NOW)
+    assert (q.weeds, q.fruit, q.flowers) == (MOST_WEEDS, MOST_FRUIT, MOST_FLOWERS)
+}
