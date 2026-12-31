@@ -1,0 +1,38 @@
+namespace greenhouse
+
+/// Reads every project in a folder, the one you touched last comes first. Folders git cant read are left out.
+pub fn read_all(folder: str, now: i64) -> Vec<greenhouse.repo.Repo> needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let repos: Vec<greenhouse.repo.Repo> = []
+    for path in greenhouse.repo.find_repos(folder)? {
+        if (try greenhouse.repo.Repo.read(path, now)) is .Ok(r) { repos.push(r) }
+    }
+    newest_first(mut repos)
+    repos
+}
+
+pub fn newest_first(mut repos: Vec<greenhouse.repo.Repo>) {
+    repos.sort_by { a, b => last_time(b).cmp(last_time(a)) }
+}
+
+fn last_time(r: greenhouse.repo.Repo) -> i64 {
+    match r.last {
+        .Some(c) => c.when
+        .None => 0
+    }
+}
+
+/// How long ago something was, the way youd say it.
+pub fn ago(seconds: i64) -> str {
+    let minutes = std.num.max(seconds, 0) / 60
+    if minutes < 1 { return "just now" }
+    if minutes < 60 { return count(minutes, "minute") }
+    if minutes < 60 * 24 { return count(minutes / 60, "hour") }
+    let days = minutes / (60 * 24)
+    if days == 1 { return "yesterday" }
+    if days < 14 { return count(days, "day") }
+    if days < 60 { return count(days / 7, "week") }
+    if days < 365 { return count(days / 30, "month") }
+    count(days / 365, "year")
+}
+
+fn count(n: i64, what: str) -> str { if n == 1 { "1 ${what} ago" } else { "${n} ${what}s ago" } }
