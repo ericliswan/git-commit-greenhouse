@@ -94,10 +94,10 @@ pub fn Canvas.outline(mut c: Canvas, ink: u32) {
     for i in edge { c.px[i] = ink | SOLID }
 }
 
-/// Changes every colour thats been drawn.
-pub fn Canvas.recolour(mut c: Canvas, change: fn(u32) -> u32) {
+/// Tints everything thats been drawn.
+pub fn Canvas.wash(mut c: Canvas, ink: u32, amount: i64) {
     for i in 0..c.px.len() {
-        if c.px[i] != 0 { c.px[i] = change(c.px[i] & 0xffffff) | SOLID }
+        if c.px[i] != 0 { c.px[i] = blend(c.px[i] & 0xffffff, ink, amount) | SOLID }
     }
 }
 
