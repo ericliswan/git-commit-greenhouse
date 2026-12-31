@@ -1,0 +1,48 @@
+namespace greenhouse.window
+
+test "berries start on the plant and end in the basket" {
+    assert(arc((10, 20), (90, 150), 0, 1000) == (10, 20))
+    assert(arc((10, 20), (90, 150), 1000, 1000) == (90, 150))
+    // up before it goes down
+    assert(arc((10, 20), (90, 150), 200, 1000).1 < 20)
+}
+
+test "the picture is always the size of the window" {
+    let font = greenhouse.art.Font.new()
+    let back = Backdrop.new()
+    let a = App.new("/x")
+    for size in [(640i64, 480i64), (1160, 800), (500, 1400)] {
+        a.resize(size.0, size.1, 1)
+        let l = a.layout()
+        let c = a.paint(mut back, font)
+        assert(c.w == l.w && c.h == l.h)
+    }
+}
+
+test "an empty folder says something different to one thats still being read" {
+    let font = greenhouse.art.Font.new()
+    let back = Backdrop.new()
+    let a = App.new("/x")
+    let reading = a.paint(mut back, font)
+    a.take([])
+    assert(!a.paint(mut back, font).same(reading))
+}
+
+test "watering shows up and then its gone again" {
+    let font = greenhouse.art.Font.new()
+    let back = Backdrop.new()
+    let a = App.new("/x")
+    a.take([project("a")])
+    let after = project("a")
+    after.commits += 1
+    a.take([after.clone()])
+    // the same plant with nothing going on
+    let calm = App.new("/x")
+    calm.take([after])
+    a.tick(1000)
+    calm.tick(1000)
+    assert(!a.paint(mut back, font).same(calm.paint(mut back, font)))
+    a.tick(5000)
+    calm.tick(5000)
+    assert(a.paint(mut back, font).same(calm.paint(mut back, font)))
+}
