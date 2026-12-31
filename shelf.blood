@@ -10,6 +10,28 @@ pub fn read_all(folder: str, now: i64) -> Vec<greenhouse.repo.Repo> needs { std.
     repos
 }
 
+/// Another look at projects that have been read before, which asks git a lot less.
+///
+/// `fresh` counts everything again. A project git trips over keeps what it had, so a plant never blinks out.
+pub fn look_again(folder: str, before: [greenhouse.repo.Repo], now: i64, fresh: bool) -> Vec<greenhouse.repo.Repo> needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { std.sys.IoError } {
+    let paths = greenhouse.repo.find_repos(folder)?
+    let read = std.tasks.par_map(paths) { path =>
+        let known: Option<greenhouse.repo.Repo> = .None
+        for r in before { if r.path == path { known = .Some(r.clone()) } }
+        match known {
+            .Some(old) => {
+                let next = if fresh { (try greenhouse.repo.Repo.read(path, now)).ok() } else { (try old.peek(now)).ok() }
+                Option.Some(next ?? old)
+            }
+            .None => (try greenhouse.repo.Repo.read(path, now)).ok()
+        }
+    }
+    let repos: Vec<greenhouse.repo.Repo> = []
+    for r in read { if r is .Some(found) { repos.push(found.clone()) } }
+    newest_first(mut repos)
+    repos
+}
+
 pub fn newest_first(mut repos: Vec<greenhouse.repo.Repo>) {
     repos.sort_by { a, b => last_time(b).cmp(last_time(a)) }
 }
