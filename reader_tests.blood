@@ -1,0 +1,83 @@
+namespace greenhouse.repo
+
+priv const NOW: i64 = 1800000000
+
+// a name, no signing and a fixed date, so the tests dont depend on your own git settings
+priv fn git(dir: str, words: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let cmd = std.sys.command("env")
+    let start = [
+        "GIT_COMMITTER_DATE=${NOW - 100} +0000", "GIT_AUTHOR_DATE=${NOW - 100} +0000", "git", "-C", dir.clone()
+        "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"
+    ]
+    for w in start { std.sys.arg(mut cmd, w) }
+    for w in words { std.sys.arg(mut cmd, w) }
+    let _ = std.sys.Process.run(cmd)?
+}
+
+test "reads a real project all the way from empty to pushed" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("greenhouse")?
+        defer { tmp.close() catch { std.sys.IoError { .. } => {} } }
+        let root = tmp.path().clone()
+        let dir = std.path.join(root, "pond")
+        git(root, ["init", "-q", "pond"])?
+
+        let empty = Repo.read(dir, NOW)?
+        assert empty.name == "pond"
+        assert empty.commits == 0
+        assert empty.last.is_none()
+
+        std.sys.write_text(std.path.join(dir, "main.py"), "print('hi')\n")?
+        assert Repo.read(dir, NOW)?.changed == 1
+
+        git(dir, ["add", "."])?
+        git(dir, ["commit", "-qm", "add a pond"])?
+        let one = Repo.read(dir, NOW)?
+        assert one.commits == 1
+        assert one.recent == 1
+        assert one.changed == 0
+        assert one.language == .Python
+        assert one.unpushed == .None
+        let .Some(last) = one.last else { fail ReadError.Git { words: "no last commit" } }
+        assert last.subject == "add a pond"
+        assert last.when == NOW - 100
+
+        git(root, ["init", "-q", "--bare", "far"])?
+        git(dir, ["remote", "add", "origin", std.path.join(root, "far")])?
+        assert Repo.read(dir, NOW, .Some(one.clone()))?.unpushed == .Some(1)
+        git(dir, ["push", "-q", "origin", "main"])?
+        assert Repo.read(dir, NOW, .Some(one.clone()))?.unpushed == .Some(0)
+
+        git(dir, ["commit", "-q", "--allow-empty", "-m", "again"])?
+        let two = Repo.read(dir, NOW, .Some(one.clone()))?
+        assert two.commits == 2
+        assert two.unpushed == .Some(1)
+    }
+}
+
+test "looking at a project writes nothing into it" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("greenhouse")?
+        defer { tmp.close() catch { std.sys.IoError { .. } => {} } }
+        let root = tmp.path().clone()
+        git(root, ["init", "-q"])?
+        let file = std.path.join(root, "a.txt")
+        std.sys.write_text(file, "a")?
+        git(root, ["add", "."])?
+        git(root, ["commit", "-qm", "start"])?
+        // same words, newer file, which is when git likes to rewrite its index
+        std.sys.write_text(file, "a")?
+        let index = std.path.join(root, ".git/index")
+        let was = std.sys.Fs.read(index)?
+        let _ = Repo.read(root, NOW)?
+        assert std.sys.Fs.read(index)? == was
+    }
+}
+
+test "a folder that isnt a project is an error" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("greenhouse")?
+        defer { tmp.close() catch { std.sys.IoError { .. } => {} } }
+        assert (try Repo.read(tmp.path(), NOW)).is_err()
+    }
+}

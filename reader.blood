@@ -1,0 +1,68 @@
+namespace greenhouse.repo
+
+pub enum ReadError {
+    /// Git said no. `words` is what it said.
+    Git { words: str }
+}
+
+// plenty for a big project, and it stops one stuck disk from holding up the rest
+priv const PATIENCE: u64 = 10000000000
+
+/// Asks git one question about the project in `path`.
+///
+/// `--no-optional-locks` stops `git status` saving its cache into the project, and turning `fsmonitor` off
+/// stops a project from starting its own program just because we looked at it.
+priv fn ask(path: str, question: Vec<str>) -> str needs { std.sys.Process } fails { ReadError } {
+    let cmd = std.sys.command("git")
+    for a in ["--no-optional-locks", "-c", "core.fsmonitor=false", "-C"] { std.sys.arg(mut cmd, a) }
+    std.sys.arg(mut cmd, path)
+    for a in question { std.sys.arg(mut cmd, a) }
+    std.sys.timeout(mut cmd, PATIENCE)
+    let out = std.sys.Process.run(cmd) catch {
+        std.sys.IoError { .. } => fail .Git { words: "couldn't run git" }
+        std.sys.Nonzero { output } => fail .Git { words: output.stderr.trim() }
+    }
+    out.stdout.clone()
+}
+
+priv fn ask_number(path: str, question: Vec<str>) -> u64 needs { std.sys.Process } fails { ReadError } {
+    let answer = ask(path, question)?
+    let n: Option<u64> = try std.num.parse_u64(answer.trim())
+    n ?? fail .Git { words: "git gave a number that isn't one" }
+}
+
+/// Reads one project. Pass what was read last time and the slow questions are skipped while it's on the same commit.
+pub fn Repo.read(path: str, now: i64, before: Option<Repo> = .None) -> Repo needs { std.sys.Process } fails { ReadError } {
+    let status = Status.parse(ask(path, ["status", "--porcelain=v2", "--branch", "--untracked-files=normal"])?)
+    let name = name_of(path)
+    let .Some(head) = status.head else {
+        return Repo { name, path: path.clone(), language: .Other, commits: 0, recent: 0, last: .None, changed: status.changed, unpushed: .None }
+    }
+    let log = parse_log(ask(path, ["log", "-200", "--no-show-signature", "--format=%H%x09%ct%x09%s"])?)
+    let has_remote = !ask(path, ["remote"])?.trim().is_empty()
+    let unpushed: Option<u64> = if has_remote {
+        .Some(ask_number(path, ["rev-list", "--count", "HEAD", "--not", "--remotes"])?)
+    } else { .None }
+    let (language, commits) = match before {
+        .Some(b) if b.last is .Some(c) && c.id == head => (b.language, b.commits)
+        _ => (
+            main_language(ask(path, ["ls-tree", "-r", "-l", "-z", "HEAD"])?),
+            ask_number(path, ["rev-list", "--count", "HEAD"])?
+        )
+    }
+    Repo {
+        name
+        path: path.clone()
+        language
+        commits
+        recent: count_recent(log, now)
+        last: log.get_cloned(0)
+        changed: status.changed
+        unpushed
+    }
+}
+
+priv fn name_of(path: str) -> str {
+    let clean = std.path.normalize(path)
+    last_part(clean, "/")
+}
