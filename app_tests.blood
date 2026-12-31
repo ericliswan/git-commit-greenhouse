@@ -100,3 +100,26 @@ test "the card always fits in the window" {
         assert(b.x >= 0 && b.y >= 0 && b.x + b.w <= l.w && b.y + b.h <= l.h)
     }
 }
+
+test "whatever was picked stays on screen when the window shrinks" {
+    let a = with_projects(60)
+    a.picked = .Some("p59")
+    a.page = 59 / a.layout().per_page()
+    a.resize(640, 480, 1)
+    assert(a.picked_place().is_some())
+    a.resize(3000, 2000, 1)
+    assert(a.picked_place().is_some())
+}
+
+test "the picture says whats in it" {
+    let a = App.new("/x")
+    assert(a.describe() == "Reading projects")
+    a.take([])
+    assert(a.describe().contains("no git projects"))
+    a.take([project("pond"), project("reef")])
+    assert(a.describe() == "A greenhouse with 2 projects")
+    a.picked = .Some("pond")
+    a.now = 1000 + 7200
+    assert(a.describe().starts_with("pond, Swift"))
+    assert(a.describe().ends_with("last commit 2 hours ago: add a thing"))
+}
