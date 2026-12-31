@@ -1,0 +1,40 @@
+namespace greenhouse.art
+
+test "every letter is there and 8 dots tall" {
+    let f = Font.new()
+    assert f.letters.len() == 95
+    for l in f.letters {
+        assert l.rows.len() == 8
+        for row in l.rows { assert row.len().to_i64() == l.w }
+    }
+}
+
+test "text is as wide as its letters and the gaps" {
+    let f = Font.new()
+    assert f.width("") == 0
+    assert f.width("il") == 3
+    assert f.width("pond") == 19
+}
+
+test "letters it doesnt know turn into question marks" {
+    let f = Font.new()
+    assert f.width("é") == f.width("?")
+}
+
+test "long names get cut to fit" {
+    let f = Font.new()
+    assert f.fit("pond", 40) == "pond"
+    let cut = f.fit("fake-news-detector", 40)
+    assert cut.ends_with("..")
+    assert f.width(cut) <= 40
+}
+
+test "long commits wrap, and stop at the last line" {
+    let f = Font.new()
+    let lines = f.wrap("make the pond wider so the swans have somewhere to go", 80, 2)
+    assert lines.len() == 2
+    assert lines[1].ends_with("..")
+    for line in lines { assert f.width(line) <= 80 }
+    assert f.wrap("fix it", 80, 2) == ["fix it"]
+    assert f.wrap("", 80, 2).is_empty()
+}
