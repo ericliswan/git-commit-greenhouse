@@ -2,5 +2,28 @@ namespace greenhouse
 
 pub fn main() needs { std.sys.Host } fails { std.sys.IoError, image.Error } {
     let args = std.os.args()
-    if args.len() == 2 && args[0] == "--species" { greenhouse.art.species_sheet().save(args[1], 2)? }
+    let now = std.time.wall_ns() / 1000000000
+    if args.len() == 2 && args[0] == "--species" { return greenhouse.art.species_sheet().save(args[1], 2)? }
+    if args.len() > 0 && args[0] == "--list" {
+        for r in read_all(std.path.resolve(if args.len() > 1 { args[1] } else { "." })?, now)? {
+            let last = match r.last {
+                .Some(c) => "${ago(now - c.when)}: ${c.subject}"
+                .None => "no commits yet"
+            }
+            std.sys.Stdio.write_out("${r.name}  ${r.language.label()}  ${r.commits} commits, ${r.changed} changed, ${r.unpushed ?? 0} unpushed  ${last}\n")?
+        }
+        return
+    }
+    if args.len() == 4 && args[0] == "--picture" {
+        let folder = std.path.resolve(args[2])?
+        let title = folder.split("/")[folder.split("/").len() - 1].clone()
+        let plants: Vec<greenhouse.plant.Plant> = []
+        for r in read_all(folder, now)? { plants.push(greenhouse.plant.Plant.of(r, now)) }
+        let l = greenhouse.art.Layout.fit(2320, 1600, plants.len().to_i64(), 2)
+        let light = greenhouse.art.Light.at(std.num.parse_f64(args[3]) ?? 12.0)
+        let font = greenhouse.art.Font.new()
+        let c = greenhouse.art.draw_room(l, light, title, font)
+        greenhouse.art.draw_plants(mut c, l, plants, light, font, 0.4, .None)
+        c.save(args[1], 2)?
+    }
 }
