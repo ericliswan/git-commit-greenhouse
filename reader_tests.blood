@@ -52,6 +52,14 @@ test "reads a real project all the way from empty to pushed" {
         let two = Repo.read(dir, NOW, .Some(one.clone()))?
         assert two.commits == 2
         assert two.unpushed == .Some(1)
+
+        // a quick look sees the same things
+        std.sys.write_text(std.path.join(dir, "notes.txt"), "frogs")?
+        assert Repo.peek(two, NOW)?.changed == 1
+        git(dir, ["push", "-q", "origin", "main"])?
+        assert Repo.peek(two, NOW)?.unpushed == .Some(0)
+        git(dir, ["commit", "-q", "--allow-empty", "-m", "third"])?
+        assert Repo.peek(two, NOW)?.commits == 3
     }
 }
 

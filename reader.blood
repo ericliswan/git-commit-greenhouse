@@ -31,6 +31,10 @@ priv fn ask_number(path: str, question: Vec<str>) -> u64 needs { std.sys.Process
     n ?? fail .Git { words: "git gave a number that isn't one" }
 }
 
+priv fn count_unpushed(path: str) -> u64 needs { std.sys.Process } fails { ReadError } {
+    ask_number(path, ["rev-list", "--count", "HEAD", "--not", "--remotes"])?
+}
+
 /// Reads one project. Pass what was read last time and the slow questions are skipped while it's on the same commit.
 pub fn Repo.read(path: str, now: i64, before: Option<Repo> = .None) -> Repo needs { std.sys.Process } fails { ReadError } {
     let status = Status.parse(ask(path, ["status", "--porcelain=v2", "--branch", "--untracked-files=normal"])?)
@@ -41,7 +45,7 @@ pub fn Repo.read(path: str, now: i64, before: Option<Repo> = .None) -> Repo need
     let log = parse_log(ask(path, ["log", "-200", "--no-show-signature", "--format=%H%x09%ct%x09%s"])?)
     let has_remote = !ask(path, ["remote"])?.trim().is_empty()
     let unpushed: Option<u64> = if has_remote {
-        .Some(ask_number(path, ["rev-list", "--count", "HEAD", "--not", "--remotes"])?)
+        .Some(count_unpushed(path)?)
     } else { .None }
     let (language, commits) = match before {
         .Some(b) if b.last is .Some(c) && c.id == head => (b.language, b.commits)
@@ -60,6 +64,23 @@ pub fn Repo.read(path: str, now: i64, before: Option<Repo> = .None) -> Repo need
         changed: status.changed
         unpushed
     }
+}
+
+/// A quick look at a project thats been read before, usually only 1 question.
+pub fn Repo.peek(before: Repo, now: i64) -> Repo needs { std.sys.Process } fails { ReadError } {
+    let status = Status.parse(ask(before.path, ["status", "--porcelain=v2", "--branch", "--untracked-files=normal"])?)
+    let same = match before.last {
+        .Some(c) => status.head == .Some(c.id.clone())
+        .None => status.head.is_none()
+    }
+    if !same { return Repo.read(before.path, now, .Some(before.clone()))? }
+    let next = before.clone()
+    next.changed = status.changed
+    // fruit can only go away while the commit stays the same, so theres nothing to ask when its at 0
+    if (before.unpushed ?? 0) > 0 {
+        next.unpushed = .Some(count_unpushed(before.path)?)
+    }
+    next
 }
 
 priv fn name_of(path: str) -> str {
