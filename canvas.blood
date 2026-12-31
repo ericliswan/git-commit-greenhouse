@@ -80,6 +80,14 @@ pub fn Canvas.paste(mut c: Canvas, from: Canvas, x: i64, y: i64) {
     }
 }
 
+/// Pastes this with the left side lower than the right, by `tip` dots at the most.
+pub fn Canvas.draw_tipped(from: Canvas, mut c: Canvas, x: i64, y: i64, tip: i64) {
+    for i in 0..from.w {
+        let down = (from.w - i) * tip / from.w
+        for j in 0..from.h { if from.at(i, j) is .Some(ink) { c.dot(x + i, y + j + down, ink) } }
+    }
+}
+
 /// Draws a line around everything thats been drawn so far.
 pub fn Canvas.outline(mut c: Canvas, ink: u32) {
     let edge: Vec<u64> = []
@@ -103,22 +111,28 @@ pub fn Canvas.wash(mut c: Canvas, ink: u32, amount: i64) {
 
 /// Red, green, blue and alpha bytes, with every dot blown up to a `scale` by `scale` square.
 pub fn Canvas.to_rgba(c: Canvas, scale: i64) -> Vec<u8> {
-    let out: Vec<u8> = Vec.with_capacity((c.w * c.h * scale * scale * 4).to_u64())
+    let wide = (c.w * scale * 4).to_u64()
+    let out: Vec<u8> = Vec.with_capacity(wide * (c.h * scale).to_u64())
+    let row: Vec<u8> = Vec.filled(wide, 0)
     for y in 0..c.h {
-        for _ in 0..scale {
-            for x in 0..c.w {
-                let p = c.px[(y * c.w + x).to_u64()]
-                for _ in 0..scale {
-                    out.push((p >> 16).to_u8())
-                    out.push((p >> 8).to_u8())
-                    out.push(p.to_u8())
-                    out.push((p >> 24).to_u8())
-                }
+        let k: u64 = 0
+        for x in 0..c.w {
+            let p = c.px[(y * c.w + x).to_u64()]
+            for _ in 0..scale {
+                row[k] = (p >> 16).to_u8()
+                row[k + 1] = (p >> 8).to_u8()
+                row[k + 2] = p.to_u8()
+                row[k + 3] = (p >> 24).to_u8()
+                k += 4
             }
         }
+        // every line of a dot is the same, copying it is much quicker than making it again
+        for _ in 0..scale { out.append_copy(row) }
     }
     out
 }
+
+pub fn Canvas.same(a: Canvas, b: Canvas) -> bool { a.w == b.w && a.h == b.h && a.px == b.px }
 
 /// Moves a colour towards another. 0 is all `a`, 100 is all `b`.
 pub fn blend(a: u32, b: u32, amount: i64) -> u32 {
